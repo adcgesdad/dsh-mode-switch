@@ -16,7 +16,7 @@ DSH 官方把「选模式」限制在会话发出第一条消息之前。这个�
 要求 DSH `>= 0.2.1-rc.5`（0.2.1-rc.5 实测通过）。纯 JS，无构建步骤、无运行时依赖。
 
 ```bash
-git clone https://github.com/<you>/dsh-mode-switch.git
+git clone https://github.com/adcgesdad/dsh-mode-switch.git
 ```
 
 然后在 DSH 里安装这个本地包：
