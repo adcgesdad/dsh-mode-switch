@@ -94,34 +94,48 @@ async function performSwitch(api, before, id) {
   }
 }
 
-const LABELS = {
-  standard: '标准',
-  ptc: 'PTC',
-  minimal: '极简',
-  cordis: '创造',
-};
+const names = new Map([
+  ['standard', ['标准', 'standard', 'std']],
+  ['ptc', ['PTC']],
+  ['minimal', ['极简', 'minimal', 'min']],
+  ['cordis', ['创造', 'creator']],
+]);
+const label = id => names.get(id)?.[0] ?? id;
+const normalize = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 
-/** @param {string} id Preset identity. @returns Label for the reply text. */
-function label(id) {
-  return LABELS[id] ?? id;
-}
-
-function resolve(raw, presets) {
-  const byId = presets.find((preset) => preset.id === raw);
-  if (byId !== void 0) return byId;
-  const prefix = presets.filter((preset) => preset.id.startsWith(raw));
-  if (prefix.length === 1) return prefix[0];
-  const byName = presets.filter((preset) => preset.name === raw);
-  return byName.length === 1 ? byName[0] : void 0;
+function candidates(input, roster) {
+  const key = normalize(input);
+  for (const matches of [
+    p => p.id === input,
+    p => normalize(p.id) === key,
+    p => normalize(p.name) === key,
+    p => names.get(p.id)?.some(alias => normalize(alias) === key),
+    p => normalize(p.id).startsWith(key),
+  ]) {
+    const found = roster.filter(matches);
+    if (found.length) return found;
+  }
+  return [];
 }
 
 async function switchNow(api, wanted) {
   const roster = await api.roster();
   const state = api.snapshot();
-  if (!wanted) return success(`当前模式：${label(state.live ?? '未知')}。可选：${roster.map(p => p.id).join(' / ')}`);
-  const target = resolve(wanted.toLowerCase(), roster);
-  if (!target) return failure('没有匹配的模式。');
-  return performSwitch(api, state, target.id);
+  if (!wanted) {
+    const current = state.live ?? state.recorded;
+    const lines = roster.map(({ id, name }) =>
+      `${id === current ? '●' : '○'} ${name || label(id)}  ${id}`);
+    return success([
+      `${state.live ? '当前模式' : '记录模式（实际未知）'}：${label(current ?? '未知')}`,
+      ...(state.live && state.recorded && state.live !== state.recorded
+        ? [`记录模式：${state.recorded}（与实际不一致）`] : []),
+      '可用模式', ...lines, '使用 /mode <模式名> 切换',
+    ].join('\n'));
+  }
+  const found = candidates(wanted, roster);
+  if (!found.length) return failure(`未找到模式「${wanted}」。可选：${roster.map(p => p.id).join(' / ')}`);
+  if (found.length > 1) return failure(`匹配到多个模式，请输入完整 ID：${found.map(p => p.id).join(' / ')}`);
+  return performSwitch(api, state, found[0].id);
 }
 
 export function apply(ctx) {
