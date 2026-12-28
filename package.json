@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "description": "Switch a running session's agent preset (Standard / PTC / Minimal / Creator) from the session header.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adcgesdad/dsh-mode-switch.git"
+  },
   "engines": {
     "dsh": ">=0.4.0-rc.1"
   },

@@ -15,6 +15,22 @@ DSH 官方把「选模式」限制在会话发出第一条消息之前。这个�
 
 要求 DSH `>= 0.4.0-rc.1`（0.4.0-rc.1 实测通过）。纯 JS，无构建步骤、无运行时依赖。
 
+从 Git 直接安装（推荐，无需先克隆）：
+
+```
+plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
+```
+
+需要可复现时，在末尾加上版本 tag 或完整 commit SHA：
+
+```
+plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch#v1.1.0
+```
+
+DSH 的 Git 插件更新检查认完整 commit SHA；锁 tag 可以安装，但更新时建议改用新的完整 SHA 重新安装。
+
+也可以先把仓库克隆到本机，再安装本地目录：
+
 ```bash
 git clone https://github.com/adcgesdad/dsh-mode-switch.git
 ```
@@ -81,4 +97,4 @@ MIT
 
 ### English
 
-A DSH plugin that switches agent presets (standard / ptc / minimal / cordis) inside an **already running** session, keeping its context. Adds a mode dropdown in the session header and a `/mode <id>` command; both go through `agentPresets.recompose()`. Install with `plugin_manager install_bundle <path>` after cloning, then restart DSH once.
+A DSH plugin that switches agent presets (standard / ptc / minimal / cordis) inside an **already running** session, keeping its context. Adds a mode dropdown in the session header and a `/mode <id>` command; both go through `agentPresets.recompose()`. Install directly from Git with `plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch` (or pin `#v1.1.0` / a full commit SHA), or clone the repository and pass its local absolute path; restart DSH once afterwards.
