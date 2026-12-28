@@ -125,6 +125,22 @@ try {
   assert.deepEqual(host.calls, ['ptc', 'minimal', 'cordis', 'standard']);
   assert.equal(host.agent.session.events.length, 4);
   console.log('four menu selections through host /mode and projection refresh passed');
+  host.agent.session.boundary.openTurnStartSeq = 1;
+  await trigger.click();
+  await options.nth(1).click();
+  const alert = page.getByRole('alert');
+  await alert.waitFor();
+  assert.match(await alert.innerText(), /^当前回合/);
+  await alert.waitFor({ state: 'hidden', timeout: 6000 });
+  host.agent.session.boundary.openTurnStartSeq = null;
+  host.agent.ctx.live = 'minimal';
+  await trigger.click();
+  await options.nth(1).click();
+  await alert.waitFor();
+  assert.match(await alert.innerText(), /状态异常/);
+  await alert.getByRole('button').click();
+  await alert.waitFor({ state: 'hidden' });
+  console.log('timed turn warning and dismissible state conflict passed');
   assert.deepEqual(errors, []);
   console.log('keyboard selection, session isolation and outside click passed');
 } finally {

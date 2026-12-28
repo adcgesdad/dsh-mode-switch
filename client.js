@@ -41,15 +41,17 @@ window.__ModuleLoader__.load({
           return pending;
         },
         async switchMode(sessionId, id) {
-          if (!sessionId) return copy.failed;
+          const remoteFailure = reason => '[REMOTE_FAILED] ' + (reason || copy.failed);
+          if (!sessionId) return remoteFailure();
           try {
             const reply = await remote.commands.execute(sessionId, '/mode ' + id, []);
-            if (reply?.ok !== true) return reply?.error?.message || copy.failed;
+            if (reply?.ok !== true) return remoteFailure(reply?.error?.message);
             const result = reply.value?.result;
             if (result?.kind === 'success') return null;
-            return result?.kind === 'error' && result.text || copy.failed;
+            return result?.kind === 'error' && typeof result.text === 'string' && result.text
+              ? result.text : remoteFailure();
           } catch (error) {
-            return error?.message || copy.failed;
+            return remoteFailure(error?.message);
           }
         },
       };
@@ -114,7 +116,7 @@ window.__ModuleLoader__.load({
           setBusy(false);
         }
       }
-      return { busy, execute, note, dismiss: () => setNote(null) };
+      return { busy, execute, note: note?.replace(/^\[[A-Z_]+\] /, ''), dismiss: () => setNote(null) };
     }
 
     function useMenuPosition(button, menu, roster) {
