@@ -10,8 +10,9 @@
  * Dependency-light on purpose: `react` only, no primitive components and no
  * client locale service. The component closes over the host actions captured in
  * `apply()` instead of receiving them through slot props, and the menu is
- * positioned `fixed` from the button rectangle so a clipping ancestor cannot
- * swallow it.
+ * positioned `fixed` (measured, then offset — see the layout effect in
+ * `ChipView`) so neither a clipping ancestor nor a skin's transformed header
+ * can drag it away from the button.
  *
  * @module dsh-mode-switch/client
  */
@@ -82,6 +83,8 @@ window.__ModuleLoader__.load({
       padding: '4px',
       border: '1px solid var(--dsh-color-border)',
       borderRadius: '8px',
+      // Only a starting value: the layout effect replaces it with an opaque blend,
+      // because skins may resolve this token to a translucent glass colour.
       background: 'var(--dsh-color-surface)',
       boxShadow: '0 8px 24px rgb(0 0 0 / 18%)',
     };
@@ -102,6 +105,64 @@ window.__ModuleLoader__.load({
       cursor: 'pointer',
     };
 
+    const ELEVATED_LIGHT = { r: 255, g: 255, b: 255 };
+    const ELEVATED_DARK = { r: 38, g: 38, b: 38 };
+
+    /**
+     * @param value CSS colour.
+     * @returns {{ r: number, g: number, b: number, a: number } | null} Null when unparsable.
+     */
+    function parseColor(value) {
+      const match = /rgba?\(([^)]+)\)/.exec(value ?? '');
+      if (match === null) return null;
+      const parts = match[1].split(/[,\s/]+/).filter(Boolean).map(Number);
+      if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
+      return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+    }
+
+    /** @returns The opaque colour painted behind the menu. */
+    function pageBackground() {
+      for (const el of [document.body, document.documentElement]) {
+        if (el === null || el === void 0) continue;
+        const color = parseColor(getComputedStyle(el).backgroundColor);
+        if (color !== null && color.a >= 1) return color;
+      }
+      let dark = false;
+      try {
+        dark =
+          document.documentElement.dataset.theme === 'dark' ||
+          document.documentElement.classList.contains('dark') ||
+          window.matchMedia('(prefers-color-scheme: dark)').matches;
+      } catch {
+        // A missing matchMedia only costs us the preferred tone.
+      }
+      return dark ? { ...ELEVATED_DARK, a: 1 } : { ...ELEVATED_LIGHT, a: 1 };
+    }
+
+    /**
+     * Skins hand out translucent surfaces (glass panels), so a menu painted with
+     * `--dsh-color-surface` lets the conversation underneath show through. Blend
+     * whatever that token resolves to over the page; if it is fully transparent,
+     * fall back to an elevated tone instead of the page colour.
+     * @param el The menu element.
+     * @returns An opaque `rgb()` string.
+     */
+    function opaqueSurface(el) {
+      const own = parseColor(getComputedStyle(el).backgroundColor);
+      const page = pageBackground();
+      const dark = page.r + page.g + page.b < 384;
+      if (own === null || own.a <= 0.02) {
+        const base = dark ? ELEVATED_DARK : ELEVATED_LIGHT;
+        return `rgb(${base.r}, ${base.g}, ${base.b})`;
+      }
+      if (own.a >= 1) return `rgb(${own.r}, ${own.g}, ${own.b})`;
+      // A near-transparent surface blended over the page would be impossible to
+      // tell apart from it, so those blend over an elevated tone instead.
+      const base = own.a < 0.35 ? (dark ? ELEVATED_DARK : ELEVATED_LIGHT) : page;
+      const mix = (c, d) => Math.round(c * own.a + d * (1 - own.a));
+      return `rgb(${mix(own.r, base.r)}, ${mix(own.g, base.g)}, ${mix(own.b, base.b)})`;
+    }
+
     const NAME_STYLE = { minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis' };
     const NOTE_STYLE = {
       color: 'var(--dsh-color-text-secondary)',
@@ -113,9 +174,9 @@ window.__ModuleLoader__.load({
     return {
       // cordis guards service access on the browser side too: touching ctx.sessions
       // or ctx.remote.* without a matching inject name throws at effect time (the
-      // slot subtree then unmounts and the chip silently disappears). These four
-      // are the same names the shipped agent-preset client module declares.
-      inject: ['slots', 'sessions', 'remote', 'remote.agentPresets'],
+      // slot subtree then unmounts and the chip silently disappears). `remote:agentPresets`
+      // is the canonical v0.4 associate name (the shipped client module uses the same).
+      inject: ['slots', 'sessions', 'remote', 'remote:agentPresets', 'remote:commands'],
       apply(ctx) {
         let rosterCache = null;
 
@@ -142,13 +203,6 @@ window.__ModuleLoader__.load({
           return rosterCache;
         }
 
-        /** @param sessionId Session to read. @returns Its preset id, or null. */
-        function readCurrent(sessionId) {
-          const summary = ctx.sessions?.list?.getSnapshot?.()?.byId?.[sessionId];
-          const value = summary?.projectionValues?.agentPreset;
-          return typeof value === 'string' ? value : null;
-        }
-
         /**
          * Ask the host to rebind this session.
          * @param sessionId Session to switch.
@@ -156,20 +210,14 @@ window.__ModuleLoader__.load({
          * @returns Whether the request matched and reached the host.
          */
         async function switchMode(sessionId, id) {
-          let binding;
           try {
-            binding = ctx.sessions?.binding?.(sessionId);
-          } catch (error) {
-            return { ok: false, reason: error?.message ?? COPY.noSession };
-          }
-          const session = binding?.session;
-          if (session === void 0 || typeof session.command !== 'function') {
-            return { ok: false, reason: COPY.noSession };
-          }
-          try {
-            const result = await session.command('/mode ' + id);
+            /* DSH 0.4 executes slash commands through the commands Remote; the
+             * session binding's `session` is a snapshot store with no `.command`. */
+            const result = await ctx.remote.commands.execute(sessionId, '/mode ' + id, []);
             if (result?.ok === false) return { ok: false, reason: result.error?.message ?? COPY.failed };
-            if (result?.value?.matched === false) return { ok: false, reason: COPY.unknown };
+            if (result?.value === void 0) return { ok: false, reason: COPY.unknown };
+            const command = result.value.result;
+            if (command?.kind === 'error') return { ok: false, reason: command.text ?? COPY.failed };
             return { ok: true };
           } catch (error) {
             return { ok: false, reason: error?.message ?? COPY.failed };
@@ -177,19 +225,34 @@ window.__ModuleLoader__.load({
         }
 
         /**
-         * @param props Slot props; only `sessionId` is used.
+         * Subscribe to the session's recorded preset through the slot-provided
+         * `useSessions` hook (the v0.4 session list store; the old
+         * `ctx.sessions.list` no longer exists).
+         * @param useSessions Root hook passed to every session slot occupant.
+         * @param sessionId Session to read.
+         * @returns Preset id, or null while none is recorded.
+         */
+        function useProjectedPreset(useSessions, sessionId) {
+          return useSessions((state) => {
+            const value = state?.byId?.[sessionId]?.projectionValues?.agentPreset;
+            return typeof value === 'string' ? value : null;
+          });
+        }
+
+        /**
+         * @param props Slot props plus the resolved `current` preset.
          * @returns The chip, its menu, and any transport note.
          */
-        function ChipView({ sessionId }) {
+        function ChipBody({ sessionId, current }) {
           const [open, setOpen] = React.useState(false);
-          const [menuAt, setMenuAt] = React.useState(null);
+          const [menuBox, setMenuBox] = React.useState(null);
           const [hover, setHover] = React.useState(false);
           const [hoverItem, setHoverItem] = React.useState(null);
           const [busy, setBusy] = React.useState(false);
           const [roster, setRoster] = React.useState(null);
-          const [current, setCurrent] = React.useState(null);
           const [note, setNote] = React.useState(null);
           const wrap = React.useRef(null);
+          const menu = React.useRef(null);
           const noteTimer = React.useRef(null);
 
           React.useEffect(() => {
@@ -202,25 +265,36 @@ window.__ModuleLoader__.load({
             };
           }, []);
 
-          React.useEffect(() => {
-            // A throw anywhere in here unmounts the whole slot subtree, so every
-            // service touch stays individually guarded.
-            const read = () => {
-              try {
-                setCurrent(readCurrent(sessionId));
-              } catch {
-                setCurrent(null);
-              }
-            };
-            read();
-            let stop;
-            try {
-              stop = ctx.sessions?.list?.subscribe?.(read);
-            } catch {
-              stop = undefined;
+          // The menu is `fixed` so a clipping ancestor cannot swallow it, but a
+          // transformed ancestor (a skin animating the session header turns it
+          // into one) re-anchors `fixed` to itself — the viewport maths then
+          // lands the menu down and to the left. So: pin the menu to 0/0, read
+          // where the containing block actually is, and write back the offset
+          // that puts it under the button. Works with or without a transform.
+          React.useLayoutEffect(() => {
+            if (!open) {
+              setMenuBox(null);
+              return;
             }
-            return typeof stop === 'function' ? stop : () => void 0;
-          }, [sessionId]);
+            const button = wrap.current?.firstElementChild;
+            const el = menu.current;
+            if (button === null || button === void 0 || el === null || el === void 0) return;
+            const anchor = button.getBoundingClientRect();
+            const atOrigin = el.getBoundingClientRect();
+            const scale = el.offsetWidth > 0 ? atOrigin.width / el.offsetWidth : 1;
+            const width = el.offsetWidth * scale;
+            const height = el.offsetHeight * scale;
+            const vw = document.documentElement.clientWidth;
+            const vh = window.innerHeight;
+            const left = Math.max(8, Math.min(anchor.right - width, vw - width - 8));
+            let top = anchor.bottom + 4;
+            if (top + height > vh - 8) top = Math.max(8, vh - height - 8);
+            setMenuBox({
+              left: (left - atOrigin.left) / scale,
+              top: (top - atOrigin.top) / scale,
+              background: opaqueSurface(el),
+            });
+          }, [open, roster]);
 
           React.useEffect(
             () => () => {
@@ -234,7 +308,13 @@ window.__ModuleLoader__.load({
           React.useEffect(() => {
             if (!open) return undefined;
             const onDown = (event) => {
-              if (wrap.current !== null && !wrap.current.contains(event.target)) setOpen(false);
+              // The menu is rendered as a sibling of the anchor (so a clipping
+              // ancestor cannot hide it); clicks inside the menu must not count
+              // as outside clicks, or mousedown closes it before click fires.
+              if (wrap.current === null) return;
+              if (wrap.current.contains(event.target)) return;
+              if (menu.current !== null && menu.current.contains(event.target)) return;
+              setOpen(false);
             };
             const onKey = (event) => {
               if (event.key === 'Escape') setOpen(false);
@@ -259,14 +339,7 @@ window.__ModuleLoader__.load({
           };
 
           const toggle = () => {
-            if (open) {
-              setOpen(false);
-              return;
-            }
-            const rect = wrap.current?.getBoundingClientRect?.();
-            if (rect === void 0 || rect === null) return;
-            setMenuAt({ top: Math.round(rect.bottom + 4), right: Math.round(window.innerWidth - rect.right) });
-            setOpen(true);
+            setOpen(!open);
           };
 
           const options = roster ?? FALLBACK_ROSTER;
@@ -311,10 +384,20 @@ window.__ModuleLoader__.load({
                 h('span', { style: CHEVRON_STYLE }, '\u25BE'),
               ),
             ),
-            open && menuAt !== null && !busy
+            open && !busy
               ? h(
                   'div',
-                  { role: 'menu', style: { ...MENU_STYLE, top: menuAt.top + 'px', right: menuAt.right + 'px' } },
+                  {
+                    ref: menu,
+                    role: 'menu',
+                    style: {
+                      ...MENU_STYLE,
+                      left: (menuBox === null ? 0 : menuBox.left) + 'px',
+                      top: (menuBox === null ? 0 : menuBox.top) + 'px',
+                      visibility: menuBox === null ? 'hidden' : 'visible',
+                      ...(menuBox === null ? null : { background: menuBox.background }),
+                    },
+                  },
                   options.map((option) =>
                     h(
                       'button',
@@ -340,6 +423,25 @@ window.__ModuleLoader__.load({
               : null,
             note === null ? null : h('span', { role: 'status', style: NOTE_STYLE }, note),
           );
+        }
+
+        /**
+         * @param props Slot props.
+         * @returns The chip, following the session's projection reactively.
+         */
+        function ChipWithSessions(props) {
+          const current = useProjectedPreset(props.useSessions, props.sessionId);
+          return ChipBody({ ...props, current });
+        }
+
+        /**
+         * @param props Slot props; falls back to no current preset when the
+         * deployment does not hand `useSessions` to this slot.
+         * @returns The chip.
+         */
+        function ChipView(props) {
+          if (typeof props.useSessions === 'function') return ChipWithSessions(props);
+          return ChipBody({ ...props, current: null });
         }
 
         /**

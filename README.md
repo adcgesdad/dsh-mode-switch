@@ -13,7 +13,7 @@ DSH 官方把「选模式」限制在会话发出第一条消息之前。这个�
 
 ## 安装
 
-要求 DSH `>= 0.2.1-rc.5`（0.2.1-rc.5 实测通过）。纯 JS，无构建步骤、无运行时依赖。
+要求 DSH `>= 0.4.0-rc.1`（0.4.0-rc.1 实测通过）。纯 JS，无构建步骤、无运行时依赖。
 
 ```bash
 git clone https://github.com/adcgesdad/dsh-mode-switch.git
@@ -59,7 +59,9 @@ plugin_manager action=install_bundle target=<克隆下来的目录绝对路径>
 
 ## 兼容性说明
 
-插件依赖 DSH 内部接口（`agentPresets.recompose` / `sessionProjections` / 会话头 slot）。这些不是公开契约，DSH 大版本升级后可能失效——到时候看控制台报错，一般改两三行就能跟上。
+插件依赖 DSH 内部接口（`agentPresets.recompose` / `presetForSession` / `agents.turnBoundaryOf` / 会话头 slot）。这些不是公开契约，DSH 大版本升级后可能失效——到时候看控制台报错，一般改两三行就能跟上。
+
+- **0.4.0-rc.1 适配**：v0.4 起 `sessionProjections` 服务不再有 `stateOf()`，投影改由每个 key 的 handle 读、会话边界改从 `agents.turnBoundaryOf()` 读；客户端 `ctx.sessions.list` 已移除，当前模式改从 slot props 的 `useSessions` 读 `byId[sessionId].projectionValues.agentPreset`（与官方 `AgentPresetLabel` 同源）；`inject` 的远程服务名改为新的 `remote:agentPresets`。
 
 ## 目录
 

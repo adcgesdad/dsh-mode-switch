@@ -78,6 +78,50 @@ export function apply(ctx) {
   const failure = (text) => ({ kind: 'error', text });
 
   /**
+   * Read the preset a session currently runs under. The v0.4 registry exposes
+   * `presetForSession()` (recorded selection) and `composedPreset()` (the
+   * revision a live Agent is bound to); older builds only had the projection,
+   * whose read moved from the service onto a per-key handle.
+   * @param presets Registry service.
+   * @param agent Target agent.
+   * @returns Preset id, or undefined when none can be read.
+   */
+  function readCurrent(presets, agent) {
+    if (typeof presets.presetForSession === 'function') {
+      const recorded = presets.presetForSession(agent.session);
+      if (typeof recorded === 'string') return recorded;
+    }
+    if (typeof presets.composedPreset === 'function') {
+      const composed = presets.composedPreset(agent.ctx);
+      if (typeof composed === 'string') return composed;
+    }
+    const projections = ctx.get('sessionProjections');
+    if (projections !== void 0 && typeof projections.stateOf === 'function') {
+      const value = projections.stateOf(agent.session, 'agentPreset');
+      if (typeof value === 'string') return value;
+    }
+    return void 0;
+  }
+
+  /**
+   * Read the session's turn boundary. v0.4 moved it from a session projection
+   * onto the agents service (`agents.turnBoundaryOf`).
+   * @param agent Target agent.
+   * @returns Boundary projection, or undefined when unavailable.
+   */
+  function readBoundary(agent) {
+    const agents = ctx.get('agents');
+    if (agents !== void 0 && typeof agents.turnBoundaryOf === 'function') {
+      return agents.turnBoundaryOf(agent.session);
+    }
+    const projections = ctx.get('sessionProjections');
+    if (projections !== void 0 && typeof projections.stateOf === 'function') {
+      return projections.stateOf(agent.session, 'turnBoundary');
+    }
+    return void 0;
+  }
+
+  /**
    * Perform one switch on one agent.
    * @param agent Target agent.
    * @param wanted Argument text, empty for a status read.
@@ -85,13 +129,12 @@ export function apply(ctx) {
    */
   async function switchNow(agent, wanted) {
     const presets = ctx.get('agentPresets');
-    const projections = ctx.get('sessionProjections');
     if (presets === void 0 || typeof presets.recompose !== 'function') {
       return failure('这台机器上没有模式注册表（agentPresets），切不了。');
     }
     const roster = await options(presets);
-    /* A trimmed composition may omit projections; the roster still answers. */
-    const current = projections !== void 0 ? projections.stateOf(agent.session, 'agentPreset') : void 0;
+    /* A trimmed composition may omit the projection; the roster still answers. */
+    const current = readCurrent(presets, agent);
     if (wanted === '') {
       const lines = roster.map(
         (preset) => `${preset.id}（${labelOf(preset.id)}）${preset.id === current ? ' ← 当前' : ''}`,
@@ -103,7 +146,7 @@ export function apply(ctx) {
       return failure(`没有匹配的模式「${wanted}」。可选：${roster.map((preset) => preset.id).join(' / ')}`);
     }
     if (target.id === current) return success(`已经是${labelOf(target.id)}模式，没有改动。`);
-    const boundary = projections !== void 0 ? projections.stateOf(agent.session, 'turnBoundary') : void 0;
+    const boundary = readBoundary(agent);
     if (boundary !== void 0 && boundary.openTurnStartSeq !== null) {
       return failure('这一轮还在跑：等它结束再切，免得工具在回合中途被换掉。');
     }
