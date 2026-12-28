@@ -1,479 +1,253 @@
-/**
- * dsh-mode-switch — browser half.
- *
- * A chip in the session header's utilities area. It reads the roster from the
- * `agentPresets` remote, marks the session's current preset from the `agentPreset`
- * projection value carried by the session summary, and switches by running the
- * host's own `/mode` command through the session face. All rebinding stays on the
- * host; this module only paints the menu.
- *
- * Dependency-light on purpose: `react` only, no primitive components and no
- * client locale service. The component closes over the host actions captured in
- * `apply()` instead of receiving them through slot props, and the menu is
- * positioned `fixed` (measured, then offset — see the layout effect in
- * `ChipView`) so neither a clipping ancestor nor a skin's transformed header
- * can drag it away from the button.
- *
- * @module dsh-mode-switch/client
- */
-
+/** DSH web module. All writes go through the same /mode command as typed input. */
 window.__ModuleLoader__.load({
   id: 'dsh-mode-switch',
   factory(require) {
     const React = require('react');
+    const { createPortal } = require('react-dom');
     const h = React.createElement;
-
-    /** Presets every deployment ships; used only when the roster read fails. */
-    const FALLBACK_ROSTER = [{ id: 'standard' }, { id: 'ptc' }, { id: 'minimal' }, { id: 'cordis' }];
-
-    const ZH = {
-      chip: '模式',
-      chipHint: '切换这个会话的运行模式',
-      chipBusy: '正在切换…',
-      standard: '标准',
-      ptc: 'PTC',
-      minimal: '极简',
-      cordis: '创造',
-      noSession: '这个会话还没连上，稍后再试',
-      unknown: '这台机器上没有 /mode 命令',
-      failed: '切换请求没有送到',
+    const zh = (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh');
+    const copy = zh ? {
+      mode: '模式', title: '切换模式', busy: '切换中…', empty: '暂无可用模式',
+      failed: '未收到有效的切换结果', close: '关闭', loading: '加载中…', offline: '无法刷新模式列表',
+      names: ['标准', 'PTC', '极简', '创造'],
+    } : {
+      mode: 'Mode', title: 'Switch mode', busy: 'Switching…', empty: 'No modes available',
+      failed: 'Invalid switch response', close: 'Dismiss', loading: 'Loading…', offline: 'Could not refresh modes',
+      names: ['Standard', 'PTC', 'Minimal', 'Creator'],
     };
+    const fallback = ['standard', 'ptc', 'minimal', 'cordis'].map((id, i) => ({ id, name: copy.names[i] }));
+    const label = option => option.name || fallback.find(p => p.id === option.id)?.name || option.id;
 
-    const EN = {
-      chip: 'Mode',
-      chipHint: 'Switch this session’s running mode',
-      chipBusy: 'Switching…',
-      standard: 'Standard',
-      ptc: 'PTC',
-      minimal: 'Minimal',
-      cordis: 'Creator',
-      noSession: 'This session is not connected yet; try again shortly',
-      unknown: 'This deployment has no /mode command',
-      failed: 'The switch request did not reach the host',
-    };
-
-    const lang = (document.documentElement.lang || navigator.language || '').toLowerCase();
-    const COPY = lang.startsWith('zh') ? ZH : EN;
-
-    const BUTTON_STYLE = {
-      display: 'inline-flex',
-      alignItems: 'center',
-      gap: '4px',
-      minHeight: '28px',
-      padding: '0 8px',
-      border: 'none',
-      borderRadius: '6px',
-      background: 'transparent',
-      color: 'var(--dsh-color-text)',
-      font: 'inherit',
-      fontSize: '13px',
-      fontWeight: '500',
-      lineHeight: '20px',
-      maxWidth: '180px',
-      whiteSpace: 'nowrap',
-      cursor: 'pointer',
-    };
-
-    const CHEVRON_STYLE = { flex: 'none', fontSize: '10px', opacity: 0.65 };
-
-    const MENU_STYLE = {
-      position: 'fixed',
-      zIndex: 1000,
-      minWidth: '132px',
-      padding: '4px',
-      border: '1px solid var(--dsh-color-border)',
-      borderRadius: '8px',
-      // Only a starting value: the layout effect replaces it with an opaque blend,
-      // because skins may resolve this token to a translucent glass colour.
-      background: 'var(--dsh-color-surface)',
-      boxShadow: '0 8px 24px rgb(0 0 0 / 18%)',
-    };
-
-    const ITEM_STYLE = {
-      display: 'block',
-      width: '100%',
-      padding: '6px 10px',
-      border: 'none',
-      borderRadius: '6px',
-      background: 'transparent',
-      color: 'var(--dsh-color-text)',
-      font: 'inherit',
-      fontSize: '13px',
-      lineHeight: '20px',
-      textAlign: 'left',
-      whiteSpace: 'nowrap',
-      cursor: 'pointer',
-    };
-
-    const ELEVATED_LIGHT = { r: 255, g: 255, b: 255 };
-    const ELEVATED_DARK = { r: 38, g: 38, b: 38 };
-
-    /**
-     * @param value CSS colour.
-     * @returns {{ r: number, g: number, b: number, a: number } | null} Null when unparsable.
-     */
-    function parseColor(value) {
-      const match = /rgba?\(([^)]+)\)/.exec(value ?? '');
-      if (match === null) return null;
-      const parts = match[1].split(/[,\s/]+/).filter(Boolean).map(Number);
-      if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) return null;
-      return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 };
+    function createClient(remote) {
+      let cache;
+      let pending;
+      async function refresh() {
+        try {
+          const result = await remote.agentPresets.list();
+          const presets = result?.value?.presets;
+          if (!result?.ok || !Array.isArray(presets)) throw Error(copy.offline);
+          const items = presets.filter(p => typeof p?.id === 'string' && p.id.trim() && p.broken === undefined);
+          cache = { items, expires: Date.now() + 30_000 };
+          return cache;
+        } catch {
+          // Never extend the TTL on failure. Retry on the next open.
+          return { items: cache?.items ?? fallback, stale: true };
+        }
+      }
+      return {
+        roster() {
+          if (cache && cache.expires > Date.now()) return Promise.resolve(cache);
+          pending ??= refresh().finally(() => { pending = undefined; });
+          return pending;
+        },
+        async switchMode(sessionId, id) {
+          if (!sessionId) return copy.failed;
+          try {
+            const reply = await remote.commands.execute(sessionId, '/mode ' + id, []);
+            if (reply?.ok !== true) return reply?.error?.message || copy.failed;
+            const result = reply.value?.result;
+            if (result?.kind === 'success') return null;
+            return result?.kind === 'error' && result.text || copy.failed;
+          } catch (error) {
+            return error?.message || copy.failed;
+          }
+        },
+      };
     }
 
-    /** @returns The opaque colour painted behind the menu. */
-    function pageBackground() {
-      for (const el of [document.body, document.documentElement]) {
-        if (el === null || el === void 0) continue;
-        const color = parseColor(getComputedStyle(el).backgroundColor);
-        if (color !== null && color.a >= 1) return color;
+    const css = `
+      .dms-trigger,.dms-item,.dms-dismiss {
+        display:flex; align-items:center; gap:6px; padding:0 8px; border:0; border-radius:6px;
+        color:var(--dsh-color-text,CanvasText); background:transparent; font:inherit; font-size:13px;
+        cursor:pointer; white-space:nowrap;
       }
-      let dark = false;
-      try {
-        dark =
-          document.documentElement.dataset.theme === 'dark' ||
-          document.documentElement.classList.contains('dark') ||
-          window.matchMedia('(prefers-color-scheme: dark)').matches;
-      } catch {
-        // A missing matchMedia only costs us the preferred tone.
+      .dms-trigger { min-height:28px; max-width:180px; font-weight:500 }
+      .dms-trigger span,.dms-item span { overflow:hidden; text-overflow:ellipsis }
+      .dms-trigger:hover,.dms-item:hover,.dms-item:focus-visible,.dms-dismiss:hover {
+        background:var(--dsh-color-surface-hover,rgba(128,128,128,.18));
       }
-      return dark ? { ...ELEVATED_DARK, a: 1 } : { ...ELEVATED_LIGHT, a: 1 };
+      .dms-trigger:disabled { opacity:.65; cursor:wait }
+      .dms-panel {
+        position:fixed; z-index:10000; box-sizing:border-box; border-radius:8px; padding:4px;
+        border:1px solid var(--dsh-color-border,GrayText); box-shadow:0 8px 24px #0003;
+        background:linear-gradient(var(--dsh-color-surface,transparent),var(--dsh-color-surface,transparent)),Canvas;
+        color:var(--dsh-color-text,CanvasText); font:13px/1.5 system-ui,sans-serif;
+        max-width:calc(100vw - 16px); overflow:auto; overscroll-behavior:contain;
+      }
+      .dms-menu { min-width:min(160px,100vw - 16px); max-height:min(360px,70vh) }
+      .dms-caption { padding:5px 9px; font-size:12px; color:var(--dsh-color-text-secondary,inherit) }
+      .dms-item { width:100%; min-height:32px; text-align:left }
+      .dms-item::before { content:'✓'; visibility:hidden }
+      .dms-item[aria-checked=true] { font-weight:600 }
+      .dms-item[aria-checked=true]::before { visibility:visible }
+      .dms-notice { display:flex; right:12px; top:52px; width:max-content; max-width:min(380px,95vw);
+        max-height:70vh; padding:10px; overflow-wrap:anywhere }
+    `;
+
+    function usePresetRoster(client, open) {
+      const [roster, setRoster] = React.useState(null);
+      React.useEffect(() => {
+        let active = true;
+        if (open) client.roster().then(value => { if (active) setRoster(value); });
+        else setRoster(null);
+        return () => { active = false; };
+      }, [client, open]);
+      return roster;
     }
 
-    /**
-     * Skins hand out translucent surfaces (glass panels), so a menu painted with
-     * `--dsh-color-surface` lets the conversation underneath show through. Blend
-     * whatever that token resolves to over the page; if it is fully transparent,
-     * fall back to an elevated tone instead of the page colour.
-     * @param el The menu element.
-     * @returns An opaque `rgb()` string.
-     */
-    function opaqueSurface(el) {
-      const own = parseColor(getComputedStyle(el).backgroundColor);
-      const page = pageBackground();
-      const dark = page.r + page.g + page.b < 384;
-      if (own === null || own.a <= 0.02) {
-        const base = dark ? ELEVATED_DARK : ELEVATED_LIGHT;
-        return `rgb(${base.r}, ${base.g}, ${base.b})`;
+    function useModeSwitch(client, sessionId) {
+      const [busy, setBusy] = React.useState(false);
+      const [note, setNote] = React.useState(null);
+      const sticky = note?.startsWith('[ROLLBACK_FAILED]');
+      React.useEffect(() => {
+        if (!note || sticky) return;
+        const timer = setTimeout(() => setNote(null), 4000);
+        return () => clearTimeout(timer);
+      }, [note, sticky]);
+      async function execute(id) {
+        if (busy) return;
+        setBusy(true);
+        setNote(null);
+        try {
+          setNote(await client.switchMode(sessionId, id));
+        } finally {
+          setBusy(false);
+        }
       }
-      if (own.a >= 1) return `rgb(${own.r}, ${own.g}, ${own.b})`;
-      // A near-transparent surface blended over the page would be impossible to
-      // tell apart from it, so those blend over an elevated tone instead.
-      const base = own.a < 0.35 ? (dark ? ELEVATED_DARK : ELEVATED_LIGHT) : page;
-      const mix = (c, d) => Math.round(c * own.a + d * (1 - own.a));
-      return `rgb(${mix(own.r, base.r)}, ${mix(own.g, base.g)}, ${mix(own.b, base.b)})`;
+      return { busy, execute, note, dismiss: () => setNote(null) };
     }
 
-    const NAME_STYLE = { minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis' };
-    const NOTE_STYLE = {
-      color: 'var(--dsh-color-text-secondary)',
-      fontSize: '12px',
-      lineHeight: '16px',
-      whiteSpace: 'nowrap',
-    };
+    function useMenuPosition(button, menu, roster) {
+      React.useLayoutEffect(() => {
+        const el = menu.current;
+        const anchor = button.current.getBoundingClientRect();
+        const { width, height } = el.getBoundingClientRect();
+        const vw = document.documentElement.clientWidth;
+        const vh = window.innerHeight;
+        const below = anchor.bottom + 4;
+        const above = anchor.top - 4 - height;
+        const top = below + height > vh - 8 && above >= 8 ? above : below;
+        el.style.left = Math.max(8, Math.min(anchor.right - width, vw - width - 8)) + 'px';
+        el.style.top = Math.max(8, Math.min(top, vh - height - 8)) + 'px';
+        const active = el.querySelector('[aria-checked=true]') ?? el.querySelector('button');
+        (active ?? el).focus({ preventScroll: true });
+        if (active) el.scrollTop = Math.max(0, active.offsetTop - el.clientHeight / 2);
+      }, [button, menu, roster]);
+    }
+
+    function ModeMenu({ button, roster, current, close, pick }) {
+      const menu = React.useRef(null);
+      useMenuPosition(button, menu, roster);
+      React.useEffect(() => {
+        function outside(event) {
+          if (!button.current?.contains(event.target) && !menu.current?.contains(event.target)) close(false);
+        }
+        function move(event) {
+          if (event.target === window || !menu.current?.contains(event.target)) close(false);
+        }
+        document.addEventListener('pointerdown', outside, true);
+        document.addEventListener('focusin', outside);
+        window.addEventListener('scroll', move, true);
+        window.addEventListener('resize', move);
+        return () => {
+          document.removeEventListener('pointerdown', outside, true);
+          document.removeEventListener('focusin', outside);
+          window.removeEventListener('scroll', move, true);
+          window.removeEventListener('resize', move);
+        };
+      }, [button, close]);
+
+      function navigate(event) {
+        const keys = ['ArrowDown', 'ArrowUp', 'Escape', 'Home', 'End'];
+        if (!keys.includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') return close(true);
+        const items = Array.from(menu.current.querySelectorAll('button'));
+        if (!items.length) return;
+        const index = items.indexOf(document.activeElement);
+        const next = { Home: 0, End: items.length - 1, ArrowUp: index - 1, ArrowDown: index + 1 };
+        items[(next[event.key] + items.length) % items.length].focus();
+      }
+
+      return createPortal(h('div', {
+        ref: menu, className: 'dms-panel dms-menu', role: 'menu', tabIndex: -1,
+        'aria-label': copy.title, onKeyDown: navigate,
+      },
+      h('div', { className: 'dms-caption' }, copy.title),
+      roster?.stale && h('div', { className: 'dms-caption', role: 'status' }, copy.offline),
+      !roster?.items.length && h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading),
+      roster?.items.map(option => h('button', {
+        key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
+        role: 'menuitemradio', 'aria-checked': option.id === current,
+        onClick: () => pick(option.id),
+      }, h('span', null, label(option))))), document.body);
+    }
+
+    function Chip({ client, sessionId, current }) {
+      const [open, setOpen] = React.useState(false);
+      const button = React.useRef(null);
+      const roster = usePresetRoster(client, open);
+      const switching = useModeSwitch(client, sessionId);
+      const close = React.useCallback(restore => {
+        setOpen(false);
+        if (restore) button.current?.focus();
+      }, []);
+      function pick(id) {
+        close(true);
+        if (id !== current) void switching.execute(id);
+      }
+      return h(React.Fragment, null,
+        h('style', null, css),
+        h('button', {
+          className: 'dms-trigger', type: 'button', ref: button, title: copy.title,
+          'aria-haspopup': 'menu', 'aria-expanded': open, disabled: switching.busy,
+          onClick: () => setOpen(value => !value),
+          onKeyDown(event) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              setOpen(true);
+            } else if (event.key === 'Escape') close(true);
+          },
+        }, h('span', null, switching.busy ? copy.busy : current ? label({ id: current }) : copy.mode),
+        h('small', { 'aria-hidden': true }, open ? '▴' : '▾')),
+        open && h(ModeMenu, { button, roster, current, close, pick }),
+        switching.note && createPortal(h('div', { className: 'dms-panel dms-notice', role: 'alert' },
+          switching.note,
+          h('button', { className: 'dms-dismiss', type: 'button', 'aria-label': copy.close,
+            onClick: switching.dismiss }, '×')), document.body),
+      );
+    }
+
+    function SessionChip(props) {
+      const current = props.useSessions(state =>
+        state?.byId?.[props.sessionId]?.projectionValues?.agentPreset);
+      return h(Chip, { ...props, current: typeof current === 'string' ? current : null });
+    }
+
+    class ErrorBoundary extends React.Component {
+      state = { error: null };
+      static getDerivedStateFromError(error) {
+        return { error: String(error?.message ?? error) };
+      }
+      render() {
+        return this.state.error === null ? this.props.children :
+          h('button', { type: 'button', title: this.state.error,
+            onClick: () => this.setState({ error: null }) }, copy.mode + ' ×');
+      }
+    }
 
     return {
-      // cordis guards service access on the browser side too: touching ctx.sessions
-      // or ctx.remote.* without a matching inject name throws at effect time (the
-      // slot subtree then unmounts and the chip silently disappears). `remote:agentPresets`
-      // is the canonical v0.4 associate name (the shipped client module uses the same).
-      inject: ['slots', 'sessions', 'remote', 'remote:agentPresets', 'remote:commands'],
+      inject: ['slots', 'remote', 'remote:agentPresets', 'remote:commands'],
       apply(ctx) {
-        let rosterCache = null;
-
-        /** @returns Selectable presets, read once. */
-        async function readRoster() {
-          if (rosterCache !== null) return rosterCache;
-          try {
-            const result = await ctx.remote.agentPresets.list();
-            if (result !== null && result !== void 0 && result.ok) {
-              const presets = (result.value?.presets ?? []).filter((preset) => preset.broken === void 0);
-              if (presets.length > 0) {
-                rosterCache = presets.map((preset) => ({
-                  id: preset.id,
-                  ...(preset.name === void 0 ? {} : { name: preset.name }),
-                }));
-                return rosterCache;
-              }
-            }
-          } catch {
-            // A deployment without the remote (or without a page-server bridge)
-            // still gets the four shipped presets in the menu.
-          }
-          rosterCache = FALLBACK_ROSTER;
-          return rosterCache;
-        }
-
-        /**
-         * Ask the host to rebind this session.
-         * @param sessionId Session to switch.
-         * @param id Preset identity.
-         * @returns Whether the request matched and reached the host.
-         */
-        async function switchMode(sessionId, id) {
-          try {
-            /* DSH 0.4 executes slash commands through the commands Remote; the
-             * session binding's `session` is a snapshot store with no `.command`. */
-            const result = await ctx.remote.commands.execute(sessionId, '/mode ' + id, []);
-            if (result?.ok === false) return { ok: false, reason: result.error?.message ?? COPY.failed };
-            if (result?.value === void 0) return { ok: false, reason: COPY.unknown };
-            const command = result.value.result;
-            if (command?.kind === 'error') return { ok: false, reason: command.text ?? COPY.failed };
-            return { ok: true };
-          } catch (error) {
-            return { ok: false, reason: error?.message ?? COPY.failed };
-          }
-        }
-
-        /**
-         * Subscribe to the session's recorded preset through the slot-provided
-         * `useSessions` hook (the v0.4 session list store; the old
-         * `ctx.sessions.list` no longer exists).
-         * @param useSessions Root hook passed to every session slot occupant.
-         * @param sessionId Session to read.
-         * @returns Preset id, or null while none is recorded.
-         */
-        function useProjectedPreset(useSessions, sessionId) {
-          return useSessions((state) => {
-            const value = state?.byId?.[sessionId]?.projectionValues?.agentPreset;
-            return typeof value === 'string' ? value : null;
-          });
-        }
-
-        /**
-         * @param props Slot props plus the resolved `current` preset.
-         * @returns The chip, its menu, and any transport note.
-         */
-        function ChipBody({ sessionId, current }) {
-          const [open, setOpen] = React.useState(false);
-          const [menuBox, setMenuBox] = React.useState(null);
-          const [hover, setHover] = React.useState(false);
-          const [hoverItem, setHoverItem] = React.useState(null);
-          const [busy, setBusy] = React.useState(false);
-          const [roster, setRoster] = React.useState(null);
-          const [note, setNote] = React.useState(null);
-          const wrap = React.useRef(null);
-          const menu = React.useRef(null);
-          const noteTimer = React.useRef(null);
-
-          React.useEffect(() => {
-            let live = true;
-            readRoster().then((options) => {
-              if (live) setRoster(options);
-            });
-            return () => {
-              live = false;
-            };
-          }, []);
-
-          // The menu is `fixed` so a clipping ancestor cannot swallow it, but a
-          // transformed ancestor (a skin animating the session header turns it
-          // into one) re-anchors `fixed` to itself — the viewport maths then
-          // lands the menu down and to the left. So: pin the menu to 0/0, read
-          // where the containing block actually is, and write back the offset
-          // that puts it under the button. Works with or without a transform.
-          React.useLayoutEffect(() => {
-            if (!open) {
-              setMenuBox(null);
-              return;
-            }
-            const button = wrap.current?.firstElementChild;
-            const el = menu.current;
-            if (button === null || button === void 0 || el === null || el === void 0) return;
-            const anchor = button.getBoundingClientRect();
-            const atOrigin = el.getBoundingClientRect();
-            const scale = el.offsetWidth > 0 ? atOrigin.width / el.offsetWidth : 1;
-            const width = el.offsetWidth * scale;
-            const height = el.offsetHeight * scale;
-            const vw = document.documentElement.clientWidth;
-            const vh = window.innerHeight;
-            const left = Math.max(8, Math.min(anchor.right - width, vw - width - 8));
-            let top = anchor.bottom + 4;
-            if (top + height > vh - 8) top = Math.max(8, vh - height - 8);
-            setMenuBox({
-              left: (left - atOrigin.left) / scale,
-              top: (top - atOrigin.top) / scale,
-              background: opaqueSurface(el),
-            });
-          }, [open, roster]);
-
-          React.useEffect(
-            () => () => {
-              if (noteTimer.current !== null) clearTimeout(noteTimer.current);
-            },
-            [],
-          );
-
-          // Close on outside click / Escape; also close on scroll or resize so a
-          // fixed menu cannot drift away from its button.
-          React.useEffect(() => {
-            if (!open) return undefined;
-            const onDown = (event) => {
-              // The menu is rendered as a sibling of the anchor (so a clipping
-              // ancestor cannot hide it); clicks inside the menu must not count
-              // as outside clicks, or mousedown closes it before click fires.
-              if (wrap.current === null) return;
-              if (wrap.current.contains(event.target)) return;
-              if (menu.current !== null && menu.current.contains(event.target)) return;
-              setOpen(false);
-            };
-            const onKey = (event) => {
-              if (event.key === 'Escape') setOpen(false);
-            };
-            const onMove = () => setOpen(false);
-            document.addEventListener('mousedown', onDown);
-            document.addEventListener('keydown', onKey);
-            window.addEventListener('scroll', onMove, true);
-            window.addEventListener('resize', onMove);
-            return () => {
-              document.removeEventListener('mousedown', onDown);
-              document.removeEventListener('keydown', onKey);
-              window.removeEventListener('scroll', onMove, true);
-              window.removeEventListener('resize', onMove);
-            };
-          }, [open]);
-
-          const say = (text) => {
-            setNote(text);
-            if (noteTimer.current !== null) clearTimeout(noteTimer.current);
-            noteTimer.current = setTimeout(() => setNote(null), 8000);
-          };
-
-          const toggle = () => {
-            setOpen(!open);
-          };
-
-          const options = roster ?? FALLBACK_ROSTER;
-          const label = (option) => option.name ?? COPY[option.id] ?? option.id;
-          const shown = current === null ? COPY.chip : COPY[current] ?? current;
-
-          const pick = async (id) => {
-            setOpen(false);
-            if (id === current || busy) return;
-            setBusy(true);
-            try {
-              const outcome = await switchMode(sessionId, id);
-              if (!outcome.ok) say(outcome.reason);
-            } finally {
-              setBusy(false);
-            }
-          };
-
-          return h(
-            React.Fragment,
-            null,
-            h(
-              'span',
-              { ref: wrap, style: { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '6px' } },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  'aria-haspopup': 'menu',
-                  'aria-expanded': open,
-                  title: COPY.chipHint,
-                  disabled: busy,
-                  onClick: toggle,
-                  onMouseEnter: () => setHover(true),
-                  onMouseLeave: () => setHover(false),
-                  style: {
-                    ...BUTTON_STYLE,
-                    ...(hover && !busy ? { background: 'var(--dsh-color-surface-hover)' } : null),
-                  },
-                },
-                h('span', { style: NAME_STYLE }, busy ? COPY.chipBusy : shown),
-                h('span', { style: CHEVRON_STYLE }, '\u25BE'),
-              ),
-            ),
-            open && !busy
-              ? h(
-                  'div',
-                  {
-                    ref: menu,
-                    role: 'menu',
-                    style: {
-                      ...MENU_STYLE,
-                      left: (menuBox === null ? 0 : menuBox.left) + 'px',
-                      top: (menuBox === null ? 0 : menuBox.top) + 'px',
-                      visibility: menuBox === null ? 'hidden' : 'visible',
-                      ...(menuBox === null ? null : { background: menuBox.background }),
-                    },
-                  },
-                  options.map((option) =>
-                    h(
-                      'button',
-                      {
-                        key: option.id,
-                        type: 'button',
-                        role: 'menuitemradio',
-                        'aria-checked': option.id === current,
-                        onMouseEnter: () => setHoverItem(option.id),
-                        onMouseLeave: () => setHoverItem(null),
-                        onMouseDown: (event) => event.preventDefault(),
-                        onClick: () => void pick(option.id),
-                        style: {
-                          ...ITEM_STYLE,
-                          ...(option.id === current ? { fontWeight: '600' } : null),
-                          ...(hoverItem === option.id ? { background: 'var(--dsh-color-surface-hover)' } : null),
-                        },
-                      },
-                      label(option),
-                    ),
-                  ),
-                )
-              : null,
-            note === null ? null : h('span', { role: 'status', style: NOTE_STYLE }, note),
-          );
-        }
-
-        /**
-         * @param props Slot props.
-         * @returns The chip, following the session's projection reactively.
-         */
-        function ChipWithSessions(props) {
-          const current = useProjectedPreset(props.useSessions, props.sessionId);
-          return ChipBody({ ...props, current });
-        }
-
-        /**
-         * @param props Slot props; falls back to no current preset when the
-         * deployment does not hand `useSessions` to this slot.
-         * @returns The chip.
-         */
-        function ChipView(props) {
-          if (typeof props.useSessions === 'function') return ChipWithSessions(props);
-          return ChipBody({ ...props, current: null });
-        }
-
-        /**
-         * Renders the chip. A throw inside the view path still leaves a visible,
-         * clickable button whose tooltip carries the message, instead of an empty
-         * slot that looks like the plugin never loaded.
-         *
-         * @param props Slot props.
-         * @returns The chip or a diagnostic button.
-         */
+        const client = createClient(ctx.remote);
+        const slot = 'conversation.session.header.utilities';
         function ModeChip(props) {
-          try {
-            return ChipView(props);
-          } catch (error) {
-            return h(
-              'button',
-              {
-                type: 'button',
-                title: String(error?.message ?? error),
-                style: BUTTON_STYLE,
-              },
-              COPY.chip + ' ×',
-            );
-          }
+          // Remount on session change so old promises cannot affect the new chip.
+          const View = typeof props.useSessions === 'function' ? SessionChip : Chip;
+          return h(ErrorBoundary, { key: props.sessionId }, h(View, { ...props, client }));
         }
-
-        ctx.slots.inject('conversation.session.header.utilities', () =>
-          ctx.slots.register(
-            { name: 'conversation.session.header.utilities', id: 'mode-switch', order: 2 },
-            ModeChip,
-          ),
-        );
+        ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id: 'mode-switch', order: 2 }, ModeChip));
       },
     };
   },
