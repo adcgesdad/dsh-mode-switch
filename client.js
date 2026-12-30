@@ -24,34 +24,35 @@ window.__ModuleLoader__.load({
     const label = ({ id, name }) => (typeof name === 'string' && name.trim()) || names.get(id) || id;
 
     // End the UI wait only. A lost reply does not imply the host cancelled the command.
-    async function waitForReply(promise) {
+    async function waitForReply(request, fallback) {
       let timer;
       try {
-        return await Promise.race([promise, new Promise(resolve => {
-          timer = setTimeout(() => resolve(undefined), 20000);
+        return await Promise.race([request(), new Promise(resolve => {
+          timer = setTimeout(() => resolve(fallback), 20000);
         })]);
+      } catch {
+        return fallback;
       } finally {
         clearTimeout(timer);
       }
     }
 
     function createClient(remote) {
+      const offline = { error: copy.offline };
       const uncertain = { text: copy.uncertain, persistent: true };
       return {
-        async roster() {
-          try {
-            const result = await waitForReply(remote.agentPresets.list());
+        roster() {
+          return waitForReply(async () => {
+            const result = await remote.agentPresets.list();
             const presets = result?.value?.presets;
-            if (!result?.ok || !Array.isArray(presets)) return { error: copy.offline };
+            if (!result?.ok || !Array.isArray(presets)) return offline;
             return { items: presets.filter(p => typeof p?.id === 'string' && p.id.trim() && p.broken === undefined) };
-          } catch {
-            return { error: copy.offline };
-          }
+          }, offline);
         },
         async switchMode(sessionId, id) {
           if (!sessionId) return { text: copy.failed };
-          try {
-            const reply = await waitForReply(remote.commands.execute(sessionId, '/mode --id=' + encodeURIComponent(id), []));
+          return waitForReply(async () => {
+            const reply = await remote.commands.execute(sessionId, '/mode --id=' + encodeURIComponent(id), []);
             if (reply?.ok !== true) return uncertain;
             const result = reply.value?.result;
             if (result?.kind === 'success') return null;
@@ -60,9 +61,7 @@ window.__ModuleLoader__.load({
               text: result.text.replace(/^\[[A-Z_]+\] /, ''),
               persistent: result.text.startsWith('[ROLLBACK_FAILED]'),
             };
-          } catch {
-            return uncertain;
-          }
+          }, uncertain);
         },
       };
     }
@@ -105,7 +104,6 @@ window.__ModuleLoader__.load({
         return () => clearTimeout(timer);
       }, [note]);
       async function execute(id) {
-        if (busy) return;
         setBusy(true);
         setNote(null);
         try {
@@ -145,16 +143,13 @@ window.__ModuleLoader__.load({
         function move(event) {
           if (event.target === window || !menu.current?.contains(event.target)) close(false);
         }
-        document.addEventListener('pointerdown', outside, true);
-        document.addEventListener('focusin', outside);
-        window.addEventListener('scroll', move, true);
-        window.addEventListener('resize', move);
-        return () => {
-          document.removeEventListener('pointerdown', outside, true);
-          document.removeEventListener('focusin', outside);
-          window.removeEventListener('scroll', move, true);
-          window.removeEventListener('resize', move);
-        };
+        const controller = new AbortController();
+        const { signal } = controller;
+        document.addEventListener('pointerdown', outside, { capture: true, signal });
+        document.addEventListener('focusin', outside, { signal });
+        window.addEventListener('scroll', move, { capture: true, signal });
+        window.addEventListener('resize', move, { signal });
+        return () => controller.abort();
       }, [button, close]);
 
       function navigate(event) {
@@ -192,6 +187,7 @@ window.__ModuleLoader__.load({
       const reload = () => setRoster(previous => ({ items: previous?.items, loading: true }));
       const switching = useModeSwitch(client, sessionId);
       const disabled = switching.busy || running;
+      const expanded = open && !disabled;
       React.useEffect(() => { if (running) setOpen(false); }, [running]);
       React.useEffect(() => {
         // A menu pick already has a label. Look up unseen external selections only once.
@@ -220,7 +216,7 @@ window.__ModuleLoader__.load({
         h('style', null, css),
         h('button', {
           className: 'dms-trigger', type: 'button', ref: button, title: running ? copy.running : copy.title,
-          'aria-haspopup': 'menu', 'aria-expanded': open && !disabled, disabled,
+          'aria-haspopup': 'menu', 'aria-expanded': expanded, disabled,
           onClick: toggle,
           onKeyDown(event) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -229,8 +225,8 @@ window.__ModuleLoader__.load({
             } else if (event.key === 'Escape') close(true);
           },
         }, h('span', null, switching.busy ? copy.busy : shown),
-        h('small', { 'aria-hidden': true }, open ? '▴' : '▾')),
-        open && !disabled && h(ModeMenu, { button, roster: roster?.loading ? null : roster, current, close, pick, reload }),
+        h('small', { 'aria-hidden': true }, expanded ? '▴' : '▾')),
+        expanded && h(ModeMenu, { button, roster: roster?.loading ? null : roster, current, close, pick, reload }),
         switching.note && createPortal(h('div', { className: 'dms-panel dms-notice', role: 'alert' },
           switching.note,
           h('button', { className: 'dms-dismiss', type: 'button', 'aria-label': copy.close,

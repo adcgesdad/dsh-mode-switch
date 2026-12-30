@@ -16,15 +16,13 @@ function createAdapter(ctx, agent) {
       if (!Array.isArray(rows)) throw new Error('无法读取模式列表。');
       return rows.filter(p => validId(p?.id) && p.broken === undefined);
     },
-    snapshot() {
-      const live = presets?.composedPreset?.(agent.ctx);
-      const recorded = presets?.presetForSession?.(agent.session);
-      return { live, recorded };
-    },
+    snapshot: () => ({
+      live: presets?.composedPreset?.(agent.ctx),
+      recorded: presets?.presetForSession?.(agent.session),
+    }),
     turn() {
       try {
-        const boundary = ctx.get('agents')?.turnBoundaryOf?.(agent.session);
-        const seq = boundary?.openTurnStartSeq;
+        const seq = ctx.get('agents')?.turnBoundaryOf?.(agent.session)?.openTurnStartSeq;
         if (seq === null) return 'idle';
         return Number.isSafeInteger(seq) && seq >= 0 ? 'running' : 'unknown';
       } catch {
@@ -67,7 +65,7 @@ async function recover(api, before, id, stage, error) {
 
 async function performSwitch(api, id, signal) {
   const before = api.snapshot();
-  if (!validId(before.live) || !(before.recorded === null || validId(before.recorded))) {
+  if (!validId(before.live) || (before.recorded !== null && !validId(before.recorded))) {
     return failure('REGISTRY_UNAVAILABLE', '无法确认实际模式或会话记录，请检查 DSH 版本。');
   }
   if (before.recorded !== null && before.recorded !== before.live) {
@@ -105,6 +103,11 @@ const label = id => names.get(id)?.[0] ?? id;
 const normalize = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 
 function candidates(input, roster) {
+  // A stale menu selection must never fall back to a name, alias or prefix.
+  if (input.startsWith('--id=')) {
+    const encoded = input.slice(5);
+    return roster.filter(p => encodeURIComponent(p.id) === encoded);
+  }
   const key = normalize(input);
   for (const matches of [
     p => p.id === input,
@@ -127,21 +130,16 @@ async function switchNow(api, wanted) {
     return failure('REGISTRY_UNAVAILABLE', describe(error));
   }
   if (!wanted) {
-    const state = api.snapshot();
-    const current = state.live ?? state.recorded;
-    const lines = roster.map(({ id, name }) =>
-      `${id === current ? '●' : '○'} ${name || label(id)}  ${id}`);
-    return success([
-      `${state.live ? '当前模式' : '记录模式（实际未知）'}：${label(current ?? '未知')}`,
-      ...(state.live && state.recorded && state.live !== state.recorded
-        ? [`记录模式：${state.recorded}（与实际不一致）`] : []),
-      '可用模式', ...lines, '使用 /mode <模式名> 切换',
-    ].join('\n'));
+    const { live, recorded } = api.snapshot();
+    const current = live ?? recorded;
+    const lines = [`${live ? '当前模式' : '记录模式（实际未知）'}：${label(current ?? '未知')}`];
+    if (live && recorded && live !== recorded) lines.push(`记录模式：${recorded}（与实际不一致）`);
+    lines.push('可用模式');
+    for (const { id, name } of roster) lines.push(`${id === current ? '●' : '○'} ${name || label(id)}  ${id}`);
+    lines.push('使用 /mode <模式名> 切换');
+    return success(lines.join('\n'));
   }
-  // Menu choices are identities, never abbreviations. A stale item must fail closed.
-  const found = wanted.startsWith('--id=')
-    ? roster.filter(p => encodeURIComponent(p.id) === wanted.slice(5))
-    : candidates(wanted, roster);
+  const found = candidates(wanted, roster);
   if (!found.length) return failure('PRESET_NOT_FOUND', `未找到模式「${wanted}」。可选：${roster.map(p => p.id).join(' / ')}`);
   if (found.length > 1) return failure('PRESET_AMBIGUOUS', `匹配到多个模式，请输入完整 ID：${found.map(p => p.id).join(' / ')}`);
   const turn = api.turn();
