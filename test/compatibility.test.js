@@ -2,6 +2,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './fixtures/mock-dsh.js';
 
+test('competing work taking the maintenance slot prevents rebind', async () => {
+  const { run, agent, calls } = fixture();
+  agent.runMaintenance = () => { throw Error('active work'); };
+  assert.equal((await run('minimal')).kind, 'error');
+  assert.deepEqual(calls, []);
+});
+
+test('maintenance covers publication, verification and recovery', async () => {
+  const { run, agent, presets } = fixture();
+  let held = false;
+  const stages = [];
+  agent.runMaintenance = async job => {
+    held = true;
+    try { return await job(new AbortController().signal); }
+    finally { held = false; }
+  };
+  const bind = presets.recompose;
+  presets.recompose = async (ctx, id) => {
+    stages.push([id, held]);
+    return bind(ctx, id);
+  };
+  agent.session.append = () => { stages.push(['record', held]); throw Error('disk'); };
+  assert.equal((await run('ptc')).kind, 'error');
+  assert.deepEqual(stages, [['ptc', true], ['record', true], ['standard', true]]);
+  assert.equal(agent.ctx.live, agent.session.recorded);
+  assert.equal(held, false);
+});
+
 test('unknown or malformed turn state fails closed', async () => {
   const { run, services, calls } = fixture();
   for (const boundary of [undefined, null, {}, { openTurnStartSeq: '0' }]) {
@@ -19,12 +47,13 @@ test('unrecorded initial preset with a known binding is switchable', async () =>
   assert.equal((await run('ptc')).kind, 'success');
 });
 
-for (const key of ['agents', 'presetForSession', 'composedPreset', 'recompose', 'append']) {
+for (const key of ['agents', 'presetForSession', 'composedPreset', 'recompose', 'append', 'runMaintenance']) {
   test(`missing ${key} blocks writes without disabling queries`, async () => {
     const { run, agent, services, presets, calls } = fixture();
     delete services[key];
     delete presets[key];
     delete agent.session[key];
+    delete agent[key];
     assert.equal((await run('')).kind, 'success');
     assert.equal((await run('ptc')).kind, 'error');
     assert.deepEqual(calls, []);

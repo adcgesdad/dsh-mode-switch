@@ -34,7 +34,7 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 | `/mode minimal`、`/mode min`、`/mode 极简` | 极简 |
 | `/mode cordis`、`/mode creator`、`/mode 创造` | 创造 |
 
-依次匹配完整 ID、注册名称、内置别名和唯一 ID 前缀。优先精确匹配 ID 的大小写。多个候选项同时匹配时，请使用完整 ID。加载失败的模式会被过滤。
+手输命令依次匹配完整 ID、注册名称、内置别名和唯一 ID 前缀。优先精确匹配 ID 的大小写。菜单使用保留参数 `/mode --id=<编码后的ID>` 严格匹配。目标被移除或加载失败时，重新打开菜单选择，不会自动改选相似项。
 
 ## 切换与恢复
 
@@ -44,7 +44,7 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 - 出现持续的状态异常提示时，先执行 `/mode` 核对实际模式和记录。关闭提示不会修复冲突。
 - `client.js` 通过 `remote.commands.execute` 使用同一个命令。按钮跟随会话投影，不提前假定切换成功。
 
-插件依赖 DSH 0.4 的内部接口及同步事件投影。v1.3.1 在 0.4.0-rc.2 Web 环境完成会话验证。插件队列无法锁住 DSH 自身的新回合启动，失败恢复也无法保证恢复原模式下所有插件的临时状态。升级 DSH 后应在独立测试会话复核。
+切换使用 DSH 的 `agent.runMaintenance()`，新消息等待模式重绑、记录和必要的恢复结束后再启动回合。缺少该接口时只允许查询。此机制依赖 DSH 0.4 内部接口，不能恢复其他插件的临时状态。客户端等待响应最多 20 秒，超时不代表宿主已取消操作。请先用 `/mode` 核对状态。
 
 ## 开发与验证
 
@@ -54,7 +54,7 @@ GitHub Actions 在提交到 main 和创建或更新 PR 时执行语法检查与�
 
 可选的 `npm run test:browser` 需要可解析的 Playwright 模块。将环境变量 `DSH_ASAR` 指向本机 DSH 的 `resources/app.asar`，`BROWSER_PATH` 可指定 Edge 或 Chromium 的可执行文件。脚本从安装包读取 React 模块，在独立页面验证菜单与宿主命令，使用模拟注册表和会话，不连接用户会话。
 
-完整 DSH 验收时，在独立测试会话依次切换四个模式，核对工具列表、历史消息、顶部标签、回合中拒绝切换以及重启后的记录。
+真实 DSH 验收使用 Windows、DSH 0.4.0-rc.2、Playwright 和本地固定响应模型。设置 `DSH_EXE` 和 `BROWSER_PATH` 后，运行 `npm run test:acceptance -- <上版ZIP> <候选ZIP>`。仅使用可信本地包，脚本会在独立临时目录安装、升级、卸载并重新安装插件。详见仓库中的 `ACCEPTANCE.md`。
 
 ## English
 

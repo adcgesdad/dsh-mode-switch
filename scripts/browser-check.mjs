@@ -97,7 +97,7 @@ try {
   const trigger = page.locator('.dms-trigger');
   const menu = page.getByRole('menu');
   const options = page.getByRole('menuitemradio');
-  await page.waitForFunction(() => window.reads === 1);
+  await page.waitForFunction(() => window.reads > 0);
   await page.evaluate(() => {
     window.original = window.roster;
     window.roster = [{ id: 'standard', name: '旧名称' }];
@@ -114,7 +114,6 @@ try {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await options.first().innerText(), '新名称');
   assert.match(await trigger.innerText(), /新名称/);
-  assert.equal(await page.evaluate(() => window.reads), 3);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.roster = window.original; });
   console.log('stale response ignored and loading menu hides old options');
@@ -164,7 +163,7 @@ try {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.dms-trigger').disabled);
-  assert.deepEqual(await page.evaluate(() => window.calls), [['a', '/mode ptc']]);
+  assert.deepEqual(await page.evaluate(() => window.calls), [['a', '/mode --id=ptc']]);
   await page.evaluate(() => window.show('b', 'minimal'));
   await page.getByText('极简').waitFor();
   await page.evaluate(() => window.finish());
@@ -173,10 +172,19 @@ try {
   assert.equal(await page.getByRole('alert').count(), 0);
   await page.mouse.click(1, 1);
   await menu.waitFor({ state: 'hidden' });
-  const previousReads = await page.evaluate(() => window.reads);
   await page.evaluate(() => window.show('c', 'standard'));
   await trigger.getByText('标准').waitFor();
-  await page.waitForFunction(n => window.reads > n, previousReads);
+  // Simulate removal between opening and clicking, with a tempting prefix match.
+  const list = host.presets.list;
+  await trigger.click();
+  await options.getByText('极简').waitFor();
+  host.presets.list = () => [{ id: 'standard' }, { id: 'minimal-plus' }];
+  await options.getByText('极简').click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(host.agent.ctx.live, 'standard');
+  assert.equal(host.agent.session.events.length, 0);
+  await page.getByRole('alert').getByRole('button').click();
+  host.presets.list = list;
   const readsBefore = await page.evaluate(() => window.reads);
   for (const [index, label] of [[1, 'PTC'], [2, '极简'], [3, '创造'], [0, '标准']]) {
     await trigger.click();
@@ -184,7 +192,7 @@ try {
     await trigger.getByText(label).waitFor();
   }
   assert.deepEqual(host.calls, ['ptc', 'minimal', 'cordis', 'standard']);
-  assert.equal(await page.evaluate(() => window.reads), readsBefore + 4);
+  assert.ok(await page.evaluate(() => window.reads) <= readsBefore + 4, 'redundant reads on healthy menu picks');
   assert.equal(host.agent.session.events.length, 4);
   console.log('four menu selections through host /mode and projection refresh passed');
   host.agent.session.boundary.openTurnStartSeq = 1;

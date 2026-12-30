@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 
-function mount(list, execute) {
+function mount(list, execute, schedule = setTimeout) {
   let plugin, render, client;
   const React = {
     Component: class {},
@@ -14,6 +14,7 @@ function mount(list, execute) {
     },
   };
   vm.runInNewContext(source, {
+    setTimeout: schedule, clearTimeout,
     document: { documentElement: { lang: 'zh' } },
     window: { __ModuleLoader__: { load: mod => { plugin = mod.factory(() => React); } } },
   });
@@ -26,6 +27,11 @@ function mount(list, execute) {
 }
 
 const response = (...ids) => ({ ok: true, value: { presets: ids.map(id => ({ id })) } });
+
+test('menu sends a single encoded identity even with whitespace', async () => {
+  const { client } = mount(null, async (_, line) => ({ ok: true, value: { result: { kind: 'error', text: line } } }));
+  assert.equal(await client.switchMode('a', 'A /%'), '/mode --id=A%20%2F%25');
+});
 
 test('fresh list reflects additions and removals immediately', async () => {
   const replies = [response('a'), response('a', 'b'), response('b')];
@@ -65,7 +71,7 @@ test('only explicit command success is accepted', async () => {
     { ok: true, value: { result: { kind: 'success' } } }];
   const { client } = mount(null, (session, line) => {
     assert.equal(session, 'a');
-    assert.equal(line, '/mode ptc');
+    assert.equal(line, '/mode --id=ptc');
     return replies.shift();
   });
   for (let i = 0; i < 4; i++) assert.ok(await client.switchMode('a', 'ptc'));
@@ -73,7 +79,19 @@ test('only explicit command success is accepted', async () => {
   assert.equal(await client.switchMode('a', 'ptc'), null);
 });
 
-test('transport errors keep their message without a synthetic code', async () => {
+test('transport loss leaves the outcome unconfirmed', async () => {
   const { client } = mount(null, async () => { throw Error('offline'); });
-  assert.equal(await client.switchMode('a', 'ptc'), 'offline');
+  assert.match(await client.switchMode('a', 'ptc'), /未确认.*\/mode/);
+});
+
+test('late success cannot turn a timeout into a retry or a success notification', async () => {
+  let attempts = 0, expire;
+  const pending = Promise.withResolvers();
+  const { client } = mount(null, () => { attempts++; return pending.promise; }, fn => { expire = fn; });
+  const result = client.switchMode('a', 'ptc');
+  expire();
+  assert.match(await result, /未确认/);
+  pending.resolve({ ok: true, value: { result: { kind: 'success' } } });
+  await pending.promise;
+  assert.equal(attempts, 1);
 });

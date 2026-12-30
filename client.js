@@ -9,10 +9,12 @@ window.__ModuleLoader__.load({
     const copy = zh ? {
       mode: '模式', title: '切换模式', busy: '切换中…', empty: '暂无可用模式',
       failed: '未收到有效的切换结果', close: '关闭', loading: '加载中…', offline: '无法刷新模式列表',
+      uncertain: '未确认切换结果，请在连接恢复后用 /mode 核对当前模式。',
       running: '当前回合正在执行，结束后可切换模式', retry: '重新加载',
     } : {
       mode: 'Mode', title: 'Switch mode', busy: 'Switching…', empty: 'No modes available',
       failed: 'Invalid switch response', close: 'Dismiss', loading: 'Loading…', offline: 'Could not refresh modes',
+      uncertain: 'Switch unconfirmed. Check /mode after reconnecting.',
       running: 'Wait for the current turn to finish before switching', retry: 'Retry',
     };
     const names = new Map([
@@ -21,11 +23,23 @@ window.__ModuleLoader__.load({
     ]);
     const label = ({ id, name }) => (typeof name === 'string' && name.trim()) || names.get(id) || id;
 
+    // End the UI wait only. A lost reply does not imply the host cancelled the command.
+    async function waitForReply(promise) {
+      let timer;
+      try {
+        return await Promise.race([promise, new Promise(resolve => {
+          timer = setTimeout(() => resolve(undefined), 20000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     function createClient(remote) {
       return {
         async roster() {
           try {
-            const result = await remote.agentPresets.list();
+            const result = await waitForReply(remote.agentPresets.list());
             const presets = result?.value?.presets;
             if (!result?.ok || !Array.isArray(presets)) return { error: copy.offline };
             return { items: presets.filter(p => typeof p?.id === 'string' && p.id.trim() && p.broken === undefined) };
@@ -36,14 +50,14 @@ window.__ModuleLoader__.load({
         async switchMode(sessionId, id) {
           if (!sessionId) return copy.failed;
           try {
-            const reply = await remote.commands.execute(sessionId, '/mode ' + id, []);
-            if (reply?.ok !== true) return reply?.error?.message || copy.failed;
+            const reply = await waitForReply(remote.commands.execute(sessionId, '/mode --id=' + encodeURIComponent(id), []));
+            if (reply?.ok !== true) return copy.uncertain;
             const result = reply.value?.result;
             if (result?.kind === 'success') return null;
             return result?.kind === 'error' && typeof result.text === 'string' && result.text
-              ? result.text : copy.failed;
-          } catch (error) {
-            return error?.message || copy.failed;
+              ? result.text : copy.uncertain;
+          } catch {
+            return copy.uncertain;
           }
         },
       };
@@ -81,7 +95,7 @@ window.__ModuleLoader__.load({
     function useModeSwitch(client, sessionId) {
       const [busy, setBusy] = React.useState(false);
       const [note, setNote] = React.useState(null);
-      const sticky = note?.startsWith('[ROLLBACK_FAILED]');
+      const sticky = note === copy.uncertain || note?.startsWith('[ROLLBACK_FAILED]');
       React.useEffect(() => {
         if (!note || sticky) return;
         const timer = setTimeout(() => setNote(null), 4000);

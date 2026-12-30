@@ -32,6 +32,7 @@ function createAdapter(ctx, agent) {
       }
     },
     writable: typeof presets?.recompose === 'function' && typeof agent.session.append === 'function',
+    maintain: typeof agent.runMaintenance === 'function' ? job => agent.runMaintenance(job) : null,
     recompose: id => presets.recompose(agent.ctx, id),
     // DSH 0.4 publishes synchronously. Await also supports an async append.
     record: id => agent.session.append('agent-preset/selected', { agentPreset: id }),
@@ -64,7 +65,8 @@ async function recover(api, before, id, stage, error) {
   }
 }
 
-async function performSwitch(api, before, id) {
+async function performSwitch(api, id, signal) {
+  const before = api.snapshot();
   if (!validId(before.live) || !(before.recorded === null || validId(before.recorded))) {
     return failure('REGISTRY_UNAVAILABLE', '无法确认实际模式或会话记录，请检查 DSH 版本。');
   }
@@ -73,12 +75,11 @@ async function performSwitch(api, before, id) {
   }
   if (before.live === id) return success(`已经是${label(id)}模式，没有改动。`);
   if (!api.writable) return failure('REGISTRY_UNAVAILABLE', '模式服务暂不可用。');
-  const turn = api.turn();
-  if (turn === 'running') return failure('TURN_RUNNING', '当前回合正在执行，请等待结束后再切换。');
-  if (turn !== 'idle') return failure('TURN_UNKNOWN', '无法确认会话状态，请检查 DSH 版本。');
+  if (signal.aborted || api.turn() !== 'idle') return failure('TURN_UNKNOWN', '无法确认会话空闲，未切换。');
   let stage = 'RECOMPOSE_FAILED';
   try {
     const switched = await api.recompose(id);
+    signal.throwIfAborted();
     const bound = api.snapshot();
     if (switched?.id !== id || bound.live !== id || bound.recorded !== before.recorded) {
       throw new Error('模式重绑结果异常。');
@@ -120,8 +121,8 @@ function candidates(input, roster) {
 
 async function switchNow(api, wanted) {
   const roster = await api.roster();
-  const state = api.snapshot();
   if (!wanted) {
+    const state = api.snapshot();
     const current = state.live ?? state.recorded;
     const lines = roster.map(({ id, name }) =>
       `${id === current ? '●' : '○'} ${name || label(id)}  ${id}`);
@@ -132,10 +133,22 @@ async function switchNow(api, wanted) {
       '可用模式', ...lines, '使用 /mode <模式名> 切换',
     ].join('\n'));
   }
-  const found = candidates(wanted, roster);
+  // Menu choices are identities, never abbreviations. A stale item must fail closed.
+  const found = wanted.startsWith('--id=')
+    ? roster.filter(p => encodeURIComponent(p.id) === wanted.slice(5))
+    : candidates(wanted, roster);
   if (!found.length) return failure('PRESET_NOT_FOUND', `未找到模式「${wanted}」。可选：${roster.map(p => p.id).join(' / ')}`);
   if (found.length > 1) return failure('PRESET_AMBIGUOUS', `匹配到多个模式，请输入完整 ID：${found.map(p => p.id).join(' / ')}`);
-  return performSwitch(api, state, found[0].id);
+  const turn = api.turn();
+  if (turn === 'running') return failure('TURN_RUNNING', '当前回合正在执行，请等待结束后再切换。');
+  if (turn !== 'idle') return failure('TURN_UNKNOWN', '无法确认会话状态，请检查 DSH 版本。');
+  if (!api.maintain) return failure('MAINTENANCE_UNAVAILABLE', '此版本无法保护模式切换，未修改会话。');
+  // DSH defers incoming wakes until this job (including recovery) has settled.
+  try {
+    return await api.maintain(signal => performSwitch(api, found[0].id, signal));
+  } catch (error) {
+    return failure('MAINTENANCE_FAILED', `无法完成会话维护，请用 /mode 核对状态。${describe(error)}`);
+  }
 }
 
 export function apply(ctx) {

@@ -3,6 +3,7 @@ import { apply } from '../../index.js';
 export function fixture() {
   const makeAgent = id => ({
     id, ctx: { live: 'standard' },
+    runMaintenance: job => job(new AbortController().signal),
     session: {
       recorded: 'standard', boundary: { openTurnStartSeq: null }, events: [],
       append(type, data) {
