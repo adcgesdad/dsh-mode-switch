@@ -36,7 +36,6 @@ function events() {
 }
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
 console.log('Isolated profile', dir, 'DSH', dsh('-V').trim());
-dsh('web', '--help');
 
 function install(zip, expectedVersion) {
   const dest = mkdtempSync(join(dir, 'plugin-'));

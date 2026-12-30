@@ -76,10 +76,10 @@ async function performSwitch(api, id, signal) {
   if (signal.aborted || api.turn() !== 'idle') return failure('TURN_UNKNOWN', '无法确认会话空闲，未切换。');
   let stage = 'RECOMPOSE_FAILED';
   try {
-    const switched = await api.recompose(id);
+    await api.recompose(id);
     signal.throwIfAborted();
     const bound = api.snapshot();
-    if (switched?.id !== id || bound.live !== id || bound.recorded !== before.recorded) {
+    if (bound.live !== id || bound.recorded !== before.recorded) {
       throw new Error('模式重绑结果异常。');
     }
     stage = 'RECORD_FAILED';

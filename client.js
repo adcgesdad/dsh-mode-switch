@@ -153,16 +153,14 @@ window.__ModuleLoader__.load({
       }, [button, close]);
 
       function navigate(event) {
-        const keys = ['ArrowDown', 'ArrowUp', 'Escape', 'Home', 'End'];
-        if (!keys.includes(event.key)) return;
+        const items = [...menu.current.querySelectorAll('button')];
+        const i = items.indexOf(document.activeElement);
+        const next = { Home: 0, End: items.length - 1, ArrowUp: i - 1, ArrowDown: i + 1 }[event.key];
+        if (event.key !== 'Escape' && next === undefined) return;
         event.preventDefault();
         event.stopPropagation();
         if (event.key === 'Escape') return close(true);
-        const items = Array.from(menu.current.querySelectorAll('button'));
-        if (!items.length) return;
-        const index = items.indexOf(document.activeElement);
-        const next = { Home: 0, End: items.length - 1, ArrowUp: index - 1, ArrowDown: index + 1 };
-        items[(next[event.key] + items.length) % items.length].focus();
+        if (items.length) items[(next + items.length) % items.length].focus();
       }
 
       return createPortal(h('div', {
