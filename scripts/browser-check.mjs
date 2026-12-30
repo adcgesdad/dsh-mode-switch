@@ -64,10 +64,11 @@ try {
     const root = modules['client.react-dom-client.js'].createRoot(document.querySelector('header'));
     const presets = ['standard', 'ptc', 'minimal', 'cordis', ...Array.from({ length: 20 }, (_, i) => 'test' + i)];
     window.calls = [];
+    window.roster = presets.map(id => ({ id }));
     plugin.apply({
       slots: { inject: (_, callback) => callback(), register: (_, view) => { Chip = view; } },
       remote: {
-        agentPresets: { list: async () => ({ ok: true, value: { presets: presets.map(id => ({ id })) } }) },
+        agentPresets: { list: async () => ({ ok: true, value: { presets: window.roster } }) },
         commands: { execute: async (id, line) => {
           window.calls.push([id, line]);
           if (id === 'a') return new Promise(resolve => {
@@ -79,18 +80,45 @@ try {
         } },
       },
     });
-    window.show = (sessionId, mode) => root.render(React.createElement(Chip, {
-      sessionId, useSessions: select => select({ byId: { [sessionId]: { projectionValues: { agentPreset: mode } } } }),
+    window.show = (sessionId, mode, running) => root.render(React.createElement(Chip, {
+      sessionId, useSessions: select => select({ byId: { [sessionId]: { running, projectionValues: { agentPreset: mode } } } }),
     }));
     window.show('a', 'standard');
   });
   const trigger = page.locator('.dms-trigger');
   const menu = page.getByRole('menu');
   const options = page.getByRole('menuitemradio');
+  await trigger.click();
+  await options.first().waitFor();
+  await page.evaluate(() => window.show('a', 'standard', true));
+  await menu.waitFor({ state: 'hidden' });
+  assert.ok(await trigger.isDisabled());
+  assert.match(await trigger.getAttribute('title'), /执行/);
+  await page.evaluate(() => window.show('a', 'standard', false));
+  await page.waitForFunction(() => !document.querySelector('.dms-trigger').disabled);
+  assert.equal(await menu.count(), 0);
+  await page.evaluate(() => { window.saved = window.roster; window.roster = null; });
+  await trigger.click();
+  const retry = page.getByRole('menuitem', { name: /重新加载/ });
+  await retry.waitFor();
+  assert.equal(await options.count(), 0);
+  await page.evaluate(() => { window.roster = [{ id: 'custom', name: '自定义模式' }]; });
+  await retry.click();
+  await options.getByText('自定义模式').waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.show('a', 'custom'));
+  await trigger.getByText('自定义模式').waitFor();
+  await trigger.click();
+  await options.getByText('自定义模式').waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.roster = window.saved; window.show('a', 'standard'); });
+  await trigger.getByText('标准').waitFor();
+  console.log('live disable, menu dismissal, retry and custom labels passed');
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => { document.documentElement.style.colorScheme = value; }, theme);
     await trigger.click();
     await options.first().waitFor();
+    assert.equal(await options.getByText('自定义模式').count(), 0);
     const box = await menu.boundingBox();
     assert.ok(box.x >= 7 && box.x + box.width <= 313 && box.y >= 7 && box.y + box.height <= 450);
     assert.equal(await menu.evaluate(el => el.parentNode === document.body), true);

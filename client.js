@@ -9,36 +9,28 @@ window.__ModuleLoader__.load({
     const copy = zh ? {
       mode: '模式', title: '切换模式', busy: '切换中…', empty: '暂无可用模式',
       failed: '未收到有效的切换结果', close: '关闭', loading: '加载中…', offline: '无法刷新模式列表',
-      names: ['标准', 'PTC', '极简', '创造'],
+      running: '当前回合正在执行，结束后可切换模式', retry: '重新加载',
+      names: ['标准', 'Chat', 'PTC', '极简', '创造'],
     } : {
       mode: 'Mode', title: 'Switch mode', busy: 'Switching…', empty: 'No modes available',
       failed: 'Invalid switch response', close: 'Dismiss', loading: 'Loading…', offline: 'Could not refresh modes',
-      names: ['Standard', 'PTC', 'Minimal', 'Creator'],
+      running: 'Wait for the current turn to finish before switching', retry: 'Retry',
+      names: ['Standard', 'Chat', 'PTC', 'Minimal', 'Creator'],
     };
-    const fallback = ['standard', 'ptc', 'minimal', 'cordis'].map((id, i) => ({ id, name: copy.names[i] }));
-    const label = option => option.name || fallback.find(p => p.id === option.id)?.name || option.id;
+    const names = new Map(['standard', 'chat', 'ptc', 'minimal', 'cordis'].map((id, i) => [id, copy.names[i]]));
+    const label = ({ id, name }) => (typeof name === 'string' && name.trim()) || names.get(id) || id;
 
     function createClient(remote) {
-      let cache;
-      let pending;
-      async function refresh() {
-        try {
-          const result = await remote.agentPresets.list();
-          const presets = result?.value?.presets;
-          if (!result?.ok || !Array.isArray(presets)) throw Error(copy.offline);
-          const items = presets.filter(p => typeof p?.id === 'string' && p.id.trim() && p.broken === undefined);
-          cache = { items, expires: Date.now() + 30_000 };
-          return cache;
-        } catch {
-          // Never extend the TTL on failure. Retry on the next open.
-          return { items: cache?.items ?? fallback, stale: true };
-        }
-      }
       return {
-        roster() {
-          if (cache && cache.expires > Date.now()) return Promise.resolve(cache);
-          pending ??= refresh().finally(() => { pending = undefined; });
-          return pending;
+        async roster() {
+          try {
+            const result = await remote.agentPresets.list();
+            const presets = result?.value?.presets;
+            if (!result?.ok || !Array.isArray(presets)) return { error: copy.offline };
+            return { items: presets.filter(p => typeof p?.id === 'string' && p.id.trim() && p.broken === undefined) };
+          } catch {
+            return { error: copy.offline };
+          }
         },
         async switchMode(sessionId, id) {
           const remoteFailure = reason => '[REMOTE_FAILED] ' + (reason || copy.failed);
@@ -68,7 +60,7 @@ window.__ModuleLoader__.load({
       .dms-trigger:hover,.dms-item:hover,.dms-item:focus-visible,.dms-dismiss:hover {
         background:var(--dsh-color-surface-hover,rgba(128,128,128,.18));
       }
-      .dms-trigger:disabled { opacity:.65; cursor:wait }
+      .dms-trigger:disabled { opacity:.65; cursor:not-allowed }
       .dms-panel {
         position:fixed; z-index:10000; box-sizing:border-box; border-radius:8px; padding:4px;
         border:1px solid var(--dsh-color-border,GrayText); box-shadow:0 8px 24px #0003;
@@ -76,7 +68,7 @@ window.__ModuleLoader__.load({
         color:var(--dsh-color-text,CanvasText); font:13px/1.5 system-ui,sans-serif;
         max-width:calc(100vw - 16px); overflow:auto; overscroll-behavior:contain;
       }
-      .dms-menu { min-width:min(160px,100vw - 16px); max-height:min(360px,70vh) }
+      .dms-menu { min-width:min(132px,100vw - 16px); max-height:min(360px,70vh) }
       .dms-caption { padding:5px 9px; font-size:12px; color:var(--dsh-color-text-secondary,inherit) }
       .dms-item { width:100%; min-height:32px; text-align:left }
       .dms-item::before { content:'✓'; visibility:hidden }
@@ -85,17 +77,6 @@ window.__ModuleLoader__.load({
       .dms-notice { display:flex; right:12px; top:52px; width:max-content; max-width:min(380px,95vw);
         max-height:70vh; padding:10px; overflow-wrap:anywhere }
     `;
-
-    function usePresetRoster(client, open) {
-      const [roster, setRoster] = React.useState(null);
-      React.useEffect(() => {
-        let active = true;
-        if (open) client.roster().then(value => { if (active) setRoster(value); });
-        else setRoster(null);
-        return () => { active = false; };
-      }, [client, open]);
-      return roster;
-    }
 
     function useModeSwitch(client, sessionId) {
       const [busy, setBusy] = React.useState(false);
@@ -137,8 +118,20 @@ window.__ModuleLoader__.load({
       }, [button, menu, roster]);
     }
 
-    function ModeMenu({ button, roster, current, close, pick }) {
+    function ModeMenu({ button, client, current, close, pick, onLabel }) {
       const menu = React.useRef(null);
+      const [roster, setRoster] = React.useState(null);
+      React.useEffect(() => {
+        if (roster) return;
+        let active = true;
+        client.roster().then(result => {
+          if (active) setRoster(result);
+        });
+        return () => { active = false; };
+      }, [client, roster]);
+      React.useEffect(() => {
+        if (roster?.items) onLabel(roster.items.find(p => p.id === current));
+      }, [roster, current, onLabel]);
       useMenuPosition(button, menu, roster);
       React.useEffect(() => {
         function outside(event) {
@@ -176,34 +169,46 @@ window.__ModuleLoader__.load({
         ref: menu, className: 'dms-panel dms-menu', role: 'menu', tabIndex: -1,
         'aria-label': copy.title, onKeyDown: navigate,
       },
-      h('div', { className: 'dms-caption' }, copy.title),
-      roster?.stale && h('div', { className: 'dms-caption', role: 'status' }, copy.offline),
-      !roster?.items.length && h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading),
-      roster?.items.map(option => h('button', {
+      roster?.error && h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
+        onClick: () => setRoster(null) }, roster.error + ' · ' + copy.retry),
+      !roster?.error && !roster?.items.length && h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading),
+      roster?.items?.map(option => h('button', {
         key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
         role: 'menuitemradio', 'aria-checked': option.id === current,
-        onClick: () => pick(option.id),
+        onClick: () => pick(option),
       }, h('span', null, label(option))))), document.body);
     }
 
-    function Chip({ client, sessionId, current }) {
+    function Chip({ client, sessionId, current, running }) {
       const [open, setOpen] = React.useState(false);
       const button = React.useRef(null);
-      const roster = usePresetRoster(client, open);
+      const [selected, setSelected] = React.useState();
       const switching = useModeSwitch(client, sessionId);
+      const disabled = switching.busy || running;
+      React.useEffect(() => { if (running) setOpen(false); }, [running]);
+      React.useEffect(() => {
+        if (!current) return;
+        let active = true;
+        client.roster().then(({ items }) => {
+          if (active) setSelected(items?.find(p => p.id === current));
+        });
+        return () => { active = false; };
+      }, [client, current]);
       const close = React.useCallback(restore => {
         setOpen(false);
         if (restore) button.current?.focus();
       }, []);
-      function pick(id) {
+      function pick(option) {
         close(true);
-        if (id !== current) void switching.execute(id);
+        if (disabled || option.id === current) return;
+        void switching.execute(option.id);
       }
+      const shown = current ? label(selected?.id === current ? selected : { id: current }) : copy.mode;
       return h(React.Fragment, null,
         h('style', null, css),
         h('button', {
-          className: 'dms-trigger', type: 'button', ref: button, title: copy.title,
-          'aria-haspopup': 'menu', 'aria-expanded': open, disabled: switching.busy,
+          className: 'dms-trigger', type: 'button', ref: button, title: running ? copy.running : copy.title,
+          'aria-haspopup': 'menu', 'aria-expanded': open && !disabled, disabled,
           onClick: () => setOpen(value => !value),
           onKeyDown(event) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -211,9 +216,9 @@ window.__ModuleLoader__.load({
               setOpen(true);
             } else if (event.key === 'Escape') close(true);
           },
-        }, h('span', null, switching.busy ? copy.busy : current ? label({ id: current }) : copy.mode),
+        }, h('span', null, switching.busy ? copy.busy : shown),
         h('small', { 'aria-hidden': true }, open ? '▴' : '▾')),
-        open && h(ModeMenu, { button, roster, current, close, pick }),
+        open && !disabled && h(ModeMenu, { button, client, current, close, pick, onLabel: setSelected }),
         switching.note && createPortal(h('div', { className: 'dms-panel dms-notice', role: 'alert' },
           switching.note,
           h('button', { className: 'dms-dismiss', type: 'button', 'aria-label': copy.close,
@@ -224,7 +229,8 @@ window.__ModuleLoader__.load({
     function SessionChip(props) {
       const current = props.useSessions(state =>
         state?.byId?.[props.sessionId]?.projectionValues?.agentPreset);
-      return h(Chip, { ...props, current: typeof current === 'string' ? current : null });
+      const running = props.useSessions(state => state?.byId?.[props.sessionId]?.running === true);
+      return h(Chip, { ...props, current: typeof current === 'string' ? current : null, running });
     }
 
     class ErrorBoundary extends React.Component {

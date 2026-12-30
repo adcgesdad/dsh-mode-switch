@@ -13,14 +13,23 @@ test('unknown or malformed turn state fails closed', async () => {
   assert.deepEqual(calls, []);
 });
 
-test('legacy projection fallback, including unrecorded initial preset', async () => {
-  const { run, services, presets, agent } = fixture();
-  delete services.agents;
-  delete presets.presetForSession;
+test('unrecorded initial preset with a known binding is switchable', async () => {
+  const { run, agent } = fixture();
   agent.session.recorded = null;
-  services.sessionProjections = { stateOf: (s, key) => key === 'turnBoundary' ? s.boundary : s.recorded };
   assert.equal((await run('ptc')).kind, 'success');
 });
+
+for (const key of ['agents', 'presetForSession', 'composedPreset', 'recompose', 'append']) {
+  test(`missing ${key} blocks writes without disabling queries`, async () => {
+    const { run, agent, services, presets, calls } = fixture();
+    delete services[key];
+    delete presets[key];
+    delete agent.session[key];
+    assert.equal((await run('')).kind, 'success');
+    assert.equal((await run('ptc')).kind, 'error');
+    assert.deepEqual(calls, []);
+  });
+}
 
 test('unknown live mode and conflicting records block writes', async () => {
   const { run, agent, calls } = fixture();

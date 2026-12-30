@@ -9,7 +9,6 @@ const validId = id => typeof id === 'string' && id.trim() !== '';
 
 function createAdapter(ctx, agent) {
   const presets = ctx.get('agentPresets');
-  const projection = key => ctx.get('sessionProjections')?.stateOf?.(agent.session, key);
   return {
     async roster() {
       const result = await presets?.list?.();
@@ -19,15 +18,12 @@ function createAdapter(ctx, agent) {
     },
     snapshot() {
       const live = presets?.composedPreset?.(agent.ctx);
-      const recorded = typeof presets?.presetForSession === 'function'
-        ? presets.presetForSession(agent.session) : projection('agentPreset');
+      const recorded = presets?.presetForSession?.(agent.session);
       return { live, recorded };
     },
     turn() {
       try {
-        const agents = ctx.get('agents');
-        const boundary = typeof agents?.turnBoundaryOf === 'function'
-          ? agents.turnBoundaryOf(agent.session) : projection('turnBoundary');
+        const boundary = ctx.get('agents')?.turnBoundaryOf?.(agent.session);
         const seq = boundary?.openTurnStartSeq;
         if (seq === null) return 'idle';
         return Number.isSafeInteger(seq) && seq >= 0 ? 'running' : 'unknown';

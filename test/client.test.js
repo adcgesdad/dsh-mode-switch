@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 
 function mount(list, execute) {
-  let plugin, render, now = 0;
+  let plugin, render;
   const React = {
     Component: class {},
     createElement: (type, props, children) => ({ type, props, children }),
@@ -14,40 +14,40 @@ function mount(list, execute) {
   vm.runInNewContext(source, {
     document: { documentElement: { lang: 'zh' } },
     window: { __ModuleLoader__: { load: mod => { plugin = mod.factory(() => React); } } },
-    Date: { now: () => now },
   });
   plugin.apply({
     remote: { agentPresets: { list }, commands: { execute } },
     slots: { inject: (_, f) => f(), register: (_, view) => { render = view; } },
   });
   const view = sessionId => render({ sessionId });
-  return { client: view('a').children.props.client, advance: ms => { now += ms; }, view };
+  return { client: view('a').children.props.client, view };
 }
 
 const response = (...ids) => ({ ok: true, value: { presets: ids.map(id => ({ id })) } });
 
-test('deduplicate pending requests and refresh after 30 seconds', async () => {
-  let n = 0;
-  const { client, advance } = mount(() => response(String(++n)));
-  const pending = client.roster();
-  assert.equal(client.roster(), pending);
-  await pending;
-  advance(29999);
-  assert.equal((await client.roster()).items[0].id, '1');
-  advance(1);
-  assert.equal((await client.roster()).items[0].id, '2');
+test('fresh list reflects additions and removals immediately', async () => {
+  const replies = [response('a'), response('a', 'b'), response('b')];
+  const { client } = mount(() => replies.shift());
+  assert.equal((await client.roster()).items.length, 1);
+  assert.equal((await client.roster()).items.length, 2);
+  assert.equal((await client.roster()).items[0].id, 'b');
 });
 
-test('retry failures and preserve last successful roster', async () => {
+test('failure offers neither stale nor hardcoded modes and can retry', async () => {
   const replies = [null, response('custom'), { ok: false }, response('other')];
-  const { client, advance } = mount(() => replies.shift());
-  assert.equal((await client.roster()).items.length, 4);
+  const { client } = mount(() => replies.shift());
+  assert.ok((await client.roster()).error);
   assert.equal((await client.roster()).items[0].id, 'custom');
-  advance(30000);
-  const stale = await client.roster();
-  assert.ok(stale.stale);
-  assert.equal(stale.items[0].id, 'custom');
+  assert.equal((await client.roster()).items, undefined);
   assert.equal((await client.roster()).items[0].id, 'other');
+});
+
+test('malformed and rejected list requests expose no options', async () => {
+  for (const list of [() => ({ ok: true, value: {} }), async () => { throw Error('offline'); }]) {
+    const result = await mount(list).client.roster();
+    assert.ok(result.error);
+    assert.equal(result.items, undefined);
+  }
 });
 
 test('empty and all-broken lists stay empty', async () => {

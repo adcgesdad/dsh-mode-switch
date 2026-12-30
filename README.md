@@ -22,7 +22,9 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 
 ## 使用
 
-点击会话头部的模式按钮，选择目标模式。菜单支持 ↑、↓、Home、End、Enter 和 Esc。当前项显示勾选标记。菜单在打开时检查 30 秒缓存，读取失败时保留上次成功列表，首次失败则临时展示内置项。宿主执行切换时会重新检查注册表。
+点击会话头部的模式按钮，选择目标模式。菜单支持 ↑、↓、Home、End、Enter 和 Esc。当前项显示勾选标记。每次打开菜单都会重新读取注册表，读取失败时点击「重新加载」。按钮和菜单优先显示注册名称，其次使用内置译名或模式 ID。
+
+回合开始后，按钮会自动禁用，已打开的菜单会关闭。回合结束后可再次切换。若客户端未提供 `running` 字段，按钮仍可使用，宿主会在执行前独立检查回合状态。
 
 | 命令 | 功能 |
 | --- | --- |
@@ -42,13 +44,15 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 - 出现持续的状态异常提示时，先执行 `/mode` 核对实际模式和记录。关闭提示不会修复冲突。
 - `client.js` 通过 `remote.commands.execute` 使用同一个命令。按钮跟随会话投影，不提前假定切换成功。
 
-插件依赖 DSH 内部接口及同步事件投影。适配依据为 0.4.0-rc.1。插件队列无法锁住 DSH 自身的新回合启动，失败恢复也无法保证恢复原模式下所有插件的临时状态。升级 DSH 后应在独立测试会话复核。
+插件依赖 DSH 0.4 的内部接口及同步事件投影。v1.3.0 在 0.4.0-rc.2 Web 环境完成会话验证。插件队列无法锁住 DSH 自身的新回合启动，失败恢复也无法保证恢复原模式下所有插件的临时状态。升级 DSH 后应在独立测试会话复核。
 
 ## 开发与验证
 
 使用 Node.js 24 或更新版本，在仓库根目录运行 `npm run check` 和 `npm test`。单元测试使用 Node 内置测试框架和模拟 DSH 服务，无需安装依赖。
 
-可选的 `npm run test:browser` 需要可解析的 Playwright 模块。将环境变量 `DSH_ASAR` 指向本机 DSH 的 `resources/app.asar`，`BROWSER_PATH` 可指定 Edge 或 Chromium 的可执行文件。脚本从 0.4.0-rc.1 的安装包读取 React 模块，在独立页面验证菜单与宿主命令，使用模拟注册表和会话，不连接用户会话。
+GitHub Actions 在提交到 main 和创建或更新 PR 时执行语法检查与单元测试。
+
+可选的 `npm run test:browser` 需要可解析的 Playwright 模块。将环境变量 `DSH_ASAR` 指向本机 DSH 的 `resources/app.asar`，`BROWSER_PATH` 可指定 Edge 或 Chromium 的可执行文件。脚本从安装包读取 React 模块，在独立页面验证菜单与宿主命令，使用模拟注册表和会话，不连接用户会话。
 
 完整 DSH 验收时，在独立测试会话依次切换四个模式，核对工具列表、历史消息、顶部标签、回合中拒绝切换以及重启后的记录。
 
