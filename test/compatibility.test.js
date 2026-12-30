@@ -125,7 +125,13 @@ test('no rollback during a new turn or over an external binding', async () => {
 test('unavailable registry does not poison subsequent requests', async () => {
   const { services, presets, run } = fixture();
   delete services.agentPresets;
-  assert.equal((await run('ptc')).kind, 'error');
+  assert.match((await run('ptc')).text, /REGISTRY_UNAVAILABLE/);
   services.agentPresets = presets;
   assert.equal((await run('ptc')).kind, 'success');
+});
+
+test('a session read failure is not misreported as a registry outage', async () => {
+  const { presets, run } = fixture();
+  presets.composedPreset = () => { throw Error('session closed'); };
+  assert.match((await run('')).text, /COMMAND_FAILED/);
 });

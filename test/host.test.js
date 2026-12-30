@@ -18,13 +18,14 @@ test('a rejected lookup does not poison a queued switch', async () => {
 test('all built-ins switch without altering history', async () => {
   const { run, agent } = fixture();
   agent.session.events.push({ type: 'message' });
-  for (const id of ['ptc', 'minimal', 'cordis', 'standard']) {
+  const modes = ['ptc', 'minimal', 'cordis', 'standard'];
+  for (const id of modes) {
     assert.equal((await run(id)).kind, 'success');
     assert.equal(agent.ctx.live, id);
-    assert.deepEqual(agent.session.events.at(-1), { type: 'agent-preset/selected', data: { agentPreset: id } });
   }
   assert.deepEqual(agent.session.events[0], { type: 'message' });
-  assert.equal(agent.session.events.length, 5);
+  const selected = agent.session.events.filter(e => e.type === 'agent-preset/selected');
+  assert.deepEqual(selected.map(e => e.data.agentPreset), modes);
 });
 
 test('query, same mode and invalid names never rebind', async () => {

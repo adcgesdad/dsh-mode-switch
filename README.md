@@ -1,6 +1,6 @@
 # dsh-mode-switch
 
-在已有的 DeepSeek Harness 会话中切换标准、PTC、极简、创造或自定义模式。切换会重绑工具、提示词和技能，保留会话历史，不改变新会话的默认模式。
+在已有的 DeepSeek Harness 会话中切换已安装的模式。切换会重绑工具、提示词和技能，保留会话历史，不改变新会话的默认模式。
 
 ## 安装
 
@@ -48,13 +48,7 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 
 ## 开发与验证
 
-使用 Node.js 24 或更新版本，在仓库根目录运行 `npm run check` 和 `npm test`。单元测试使用 Node 内置测试框架和模拟 DSH 服务，无需安装依赖。
-
-GitHub Actions 在提交到 main 和创建或更新 PR 时执行语法检查与单元测试。
-
-可选的 `npm run test:browser` 需要可解析的 Playwright 模块。将环境变量 `DSH_ASAR` 指向本机 DSH 的 `resources/app.asar`，`BROWSER_PATH` 可指定 Edge 或 Chromium 的可执行文件。脚本从安装包读取 React 模块，在独立页面验证菜单与宿主命令，使用模拟注册表和会话，不连接用户会话。
-
-真实 DSH 验收使用 Windows、DSH 0.4.0-rc.2、Playwright 和本地固定响应模型。设置 `DSH_EXE` 和 `BROWSER_PATH` 后，运行 `npm run test:acceptance -- <上版ZIP> <候选ZIP>`。仅使用可信本地包，脚本会在独立临时目录安装、升级、卸载并重新安装插件。详见仓库中的 `ACCEPTANCE.md`。
+开发环境、测试命令和发布门槛见[发布验收说明](https://github.com/adcgesdad/dsh-mode-switch/blob/main/ACCEPTANCE.md)。
 
 ## English
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-mode-switch",
-  "version": "1.3.2",
+  "version": "1.3.3",
   "scripts": {
     "check": "node --check index.js && node --check client.js && node --check scripts/browser-check.mjs && node --check scripts/acceptance.mjs && node --check scripts/probe.mjs",
     "test": "node --test \"test/*.test.js\"",
@@ -9,7 +9,7 @@
   },
   "private": true,
   "type": "module",
-  "description": "Switch a running session's agent preset (Standard / PTC / Minimal / Creator) from the session header.",
+  "description": "Switch between installed agent presets in the current session while preserving conversation history.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/adcgesdad/dsh-mode-switch.git"

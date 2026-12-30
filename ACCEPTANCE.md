@@ -19,9 +19,10 @@
 
 1. 在仓库根目录使用 Node 24 以上版本运行 `npm run check` 和 `npm test`。GitHub Actions 只运行这两项。
 2. 让 Node 能解析 Playwright。设置 `DSH_EXE` 为 DeepSeek Harness.exe 的绝对路径，`DSH_ASAR` 为它的 resources/app.asar，`BROWSER_PATH` 为 Edge 或 Chromium 的路径。运行 `npm run test:browser`。此层使用 DSH 的 React 模块及模拟服务，验证键盘、布局、失败重试和响应乱序。
-3. Windows 桌面安装版 DSH 0.4.0-rc.2，使用系统 tar.exe 解压只含一个 dsh-mode-switch 根目录的可信本地插件 ZIP。运行 `npm run test:acceptance -- <v1.3.1.zip> <候选.zip>`。脚本通过 DSH CLI 在新建的 DSH_HOME 下安装本地包并启用 Web 配置。每次使用独立目录，默认在临时目录，可设置 DMS_OUTPUT 为已有目录。
-4. 检查输出中的 events.jsonl 和 requests.jsonl。测试探针仅在隔离配置中加载，在 tools/change 时投递一条真实 followup，确认其 turn/start 晚于 agent-preset/selected。探针和测试代码不得进入安装包。测试使用仅监听回环地址的固定响应端点和只读 list_agents，不需要外部模型账号。日志含完整测试内容，仅保存在本地。
-5. 发布同一份通过验收的 ZIP。确认 CI、main 和标签指向同一提交，回下载检查版本、摘要及 Latest 标识。
+3. Windows 桌面安装版 DSH 0.4.0-rc.2，使用系统 tar.exe 解压只含一个 dsh-mode-switch 根目录的可信本地插件 ZIP。运行 `npm run test:acceptance -- <上一稳定版.zip> <候选.zip>`。脚本通过 DSH CLI 在新建的 DSH_HOME 下安装本地包并启用 Web 配置。从包内读取版本。标准模式须提供只读 list_agents，PTC 和极简的工具集须与标准不同。切回标准及重启后按本次实测的工具名集合比对。每次使用独立目录，默认在临时目录，可设置 DMS_OUTPUT 为已有目录。
+4. 探针逐次比较完整历史，events.jsonl 只追加新增内容和核对结果。模型请求仅在内存中保留最近一次带工具的流式请求。测试探针仅在隔离配置中加载，在 tools/change 时投递一条真实 followup，确认其 turn/start 晚于 agent-preset/selected。探针和测试代码不得进入安装包。测试使用仅监听回环地址的固定响应端点和只读 list_agents，不需要外部模型账号。日志含完整测试内容，仅保存在本地。
+5. 修改验收逻辑时，在临时副本分别放宽 ID 匹配、跳过选择事件、绕过维护、隐藏已有工具结果、复用旧列表、将失败当成功、移除包内 client.js。确认对应检查因预期原因失败，启动错误或无关超时不算。
+6. 发布同一份通过验收的 ZIP。确认 CI、main 和标签指向同一提交，回下载检查版本、摘要及 Latest 标识。
 
 ## 证据边界
 

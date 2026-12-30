@@ -36,6 +36,7 @@ window.__ModuleLoader__.load({
     }
 
     function createClient(remote) {
+      const uncertain = { text: copy.uncertain, persistent: true };
       return {
         async roster() {
           try {
@@ -48,16 +49,19 @@ window.__ModuleLoader__.load({
           }
         },
         async switchMode(sessionId, id) {
-          if (!sessionId) return copy.failed;
+          if (!sessionId) return { text: copy.failed };
           try {
             const reply = await waitForReply(remote.commands.execute(sessionId, '/mode --id=' + encodeURIComponent(id), []));
-            if (reply?.ok !== true) return copy.uncertain;
+            if (reply?.ok !== true) return uncertain;
             const result = reply.value?.result;
             if (result?.kind === 'success') return null;
-            return result?.kind === 'error' && typeof result.text === 'string' && result.text
-              ? result.text : copy.uncertain;
+            if (result?.kind !== 'error' || typeof result.text !== 'string' || !result.text) return uncertain;
+            return {
+              text: result.text.replace(/^\[[A-Z_]+\] /, ''),
+              persistent: result.text.startsWith('[ROLLBACK_FAILED]'),
+            };
           } catch {
-            return copy.uncertain;
+            return uncertain;
           }
         },
       };
@@ -95,12 +99,11 @@ window.__ModuleLoader__.load({
     function useModeSwitch(client, sessionId) {
       const [busy, setBusy] = React.useState(false);
       const [note, setNote] = React.useState(null);
-      const sticky = note === copy.uncertain || note?.startsWith('[ROLLBACK_FAILED]');
       React.useEffect(() => {
-        if (!note || sticky) return;
+        if (!note || note.persistent) return;
         const timer = setTimeout(() => setNote(null), 4000);
         return () => clearTimeout(timer);
-      }, [note, sticky]);
+      }, [note]);
       async function execute(id) {
         if (busy) return;
         setBusy(true);
@@ -111,7 +114,7 @@ window.__ModuleLoader__.load({
           setBusy(false);
         }
       }
-      return { busy, execute, note: note?.replace(/^\[[A-Z_]+\] /, ''), dismiss: () => setNote(null) };
+      return { busy, execute, note: note?.text, dismiss: () => setNote(null) };
     }
 
     function useMenuPosition(button, menu, roster) {
@@ -192,7 +195,8 @@ window.__ModuleLoader__.load({
       React.useEffect(() => { if (running) setOpen(false); }, [running]);
       React.useEffect(() => {
         // A menu pick already has a label. Look up unseen external selections only once.
-        if (!roster?.loading && (!current || preset || roster?.requestedFor === current)) return;
+        const needsLabel = current && !preset && roster?.requestedFor !== current;
+        if (!roster?.loading && !needsLabel) return;
         let active = true;
         client.roster().then(result => {
           if (active) setRoster({ ...result, requestedFor: current });

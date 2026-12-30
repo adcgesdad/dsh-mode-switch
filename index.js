@@ -120,7 +120,12 @@ function candidates(input, roster) {
 }
 
 async function switchNow(api, wanted) {
-  const roster = await api.roster();
+  let roster;
+  try {
+    roster = await api.roster();
+  } catch (error) {
+    return failure('REGISTRY_UNAVAILABLE', describe(error));
+  }
   if (!wanted) {
     const state = api.snapshot();
     const current = state.live ?? state.recorded;
@@ -162,7 +167,7 @@ export function apply(ctx) {
       const previous = queues.get(agent.id) ?? Promise.resolve();
       const task = previous
         .then(() => switchNow(createAdapter(ctx, agent), String(rawInput ?? '').trim()))
-        .catch(error => failure('REGISTRY_UNAVAILABLE', `模式命令失败：${describe(error)}`));
+        .catch(error => failure('COMMAND_FAILED', `模式命令失败：${describe(error)}`));
       queues.set(agent.id, task);
       try {
         return await task;

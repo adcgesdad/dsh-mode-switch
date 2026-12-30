@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session Mode",
-    "description": "Switch a running session between Standard, PTC, Minimal and Creator modes while keeping its history."
+    "description": "Switch between installed agent presets in the current session while preserving conversation history."
   }
 }

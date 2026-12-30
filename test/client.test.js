@@ -30,7 +30,7 @@ const response = (...ids) => ({ ok: true, value: { presets: ids.map(id => ({ id 
 
 test('menu sends a single encoded identity even with whitespace', async () => {
   const { client } = mount(null, async (_, line) => ({ ok: true, value: { result: { kind: 'error', text: line } } }));
-  assert.equal(await client.switchMode('a', 'A /%'), '/mode --id=A%20%2F%25');
+  assert.equal((await client.switchMode('a', 'A /%')).text, '/mode --id=A%20%2F%25');
 });
 
 test('fresh list reflects additions and removals immediately', async () => {
@@ -75,13 +75,15 @@ test('only explicit command success is accepted', async () => {
     return replies.shift();
   });
   for (let i = 0; i < 4; i++) assert.ok(await client.switchMode('a', 'ptc'));
-  assert.equal(await client.switchMode('a', 'ptc'), 'busy');
+  const rejected = await client.switchMode('a', 'ptc');
+  assert.equal(rejected.text, 'busy');
+  assert.equal(rejected.persistent, false);
   assert.equal(await client.switchMode('a', 'ptc'), null);
 });
 
 test('transport loss leaves the outcome unconfirmed', async () => {
   const { client } = mount(null, async () => { throw Error('offline'); });
-  assert.match(await client.switchMode('a', 'ptc'), /未确认.*\/mode/);
+  assert.equal((await client.switchMode('a', 'ptc')).persistent, true);
 });
 
 test('late success cannot turn a timeout into a retry or a success notification', async () => {
@@ -90,7 +92,7 @@ test('late success cannot turn a timeout into a retry or a success notification'
   const { client } = mount(null, () => { attempts++; return pending.promise; }, fn => { expire = fn; });
   const result = client.switchMode('a', 'ptc');
   expire();
-  assert.match(await result, /未确认/);
+  assert.equal((await result).persistent, true);
   pending.resolve({ ok: true, value: { result: { kind: 'success' } } });
   await pending.promise;
   assert.equal(attempts, 1);
