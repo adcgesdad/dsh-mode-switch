@@ -4,7 +4,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createRequire } from 'node:module';
-import { appendFileSync, copyFileSync, statSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -21,44 +21,40 @@ const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', DSH_HOME: home, DMS_TES
 const opts = { cwd: dir, env, windowsHide: true };
 const dsh = (...args) => execFileSync(exe, [...cli, ...args], { ...opts, timeout: 60000, encoding: 'utf8' });
 const log = join(dir, 'events.jsonl');
-const rows = [];
-let size = 0;
 function events() {
-  if (!(statSync(log, { throwIfNoEntry: false })?.size > size)) return rows;
-  const data = readFileSync(log);
-  if (data.at(-1) !== 10) return rows; // Writer hasn't finished the line yet.
-  for (const line of data.toString('utf8', size).trimEnd().split('\n')) {
-    const e = JSON.parse(line);
-    rows.push(e);
+  if (!existsSync(log)) return [];
+  // Ignore an unfinished last line while the observer is writing.
+  const rows = readFileSync(log, 'utf8').split('\n').slice(0, -1).map(JSON.parse);
+  let previous = [];
+  for (const e of rows) {
     assert.equal(e.id, rows[0].id, 'unexpected session');
-    if (e.historyError) throw Error(e.historyError + ' during ' + e.type);
+    if (!e.history) continue;
+    assert.deepEqual(e.history.slice(0, previous.length), previous, `history changed at ${e.type} #${e.seq}`);
+    previous = e.history;
   }
-  size = data.length;
   return rows;
 }
-const history = () => events().flatMap(e => e.added ?? []);
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
 console.log('Isolated profile', dir, 'DSH', dsh('-V').trim());
 dsh('web', '--help');
 
-function install(zip, folder) {
-  const dest = join(dir, folder);
-  mkdirSync(dest);
+function install(zip, expectedVersion) {
+  const dest = mkdtempSync(join(dir, 'plugin-'));
   execFileSync('tar.exe', ['-xf', resolve(zip), '-C', dest]);
   const root = join(dest, 'dsh-mode-switch');
-  const { name, version: expected } = JSON.parse(readFileSync(join(root, 'package.json')));
+  const { name, version: packaged } = JSON.parse(readFileSync(join(root, 'package.json')));
   assert.equal(name, 'dsh-mode-switch');
-  if (folder === 'old') {
-    assert.match(expected, /^\d+\.\d+\.\d+$/);
-    assert.ok(expected.localeCompare(version, 'en', { numeric: true }) < 0, 'expected an older release');
-  } else assert.equal(expected, version);
+  if (!expectedVersion) {
+    assert.match(packaged, /^\d+\.\d+\.\d+$/);
+    assert.ok(packaged.localeCompare(version, 'en', { numeric: true }) < 0, 'expected an older release');
+  } else assert.equal(packaged, expectedVersion);
   for (const file of ['index.js', 'client.js', 'cordis.patch.yml', 'locale/en.json', 'locale/zh.json', 'icon.svg'])
     assert.ok(statSync(join(root, file), { throwIfNoEntry: false })?.isFile(), 'missing ' + file);
   dsh('plugin', '--profile', 'web', 'add', root, '--offline');
   const installed = join(web, 'node_modules/dsh-mode-switch/package.json');
-  assert.equal(JSON.parse(readFileSync(installed)).version, expected);
+  assert.equal(JSON.parse(readFileSync(installed)).version, packaged);
   assert.ok(JSON.parse(readFileSync(join(web, 'package.json'))).dsh.profile.bundles.includes('dsh-mode-switch'));
-  console.log('Installed', expected);
+  console.log('Installed', packaged);
 }
 
 let toolId, hold, lastRequest;
@@ -172,7 +168,7 @@ async function message(text) {
 }
 function verifyTool(id) {
   assert.ok(lastRequest.names.includes('list_agents'), 'test profile requires list_agents in standard mode');
-  const message = history().find(e => e.type === 'tool/result' && e.data.message.toolCallId === id)?.data.message;
+  const message = latest().history.find(e => e.type === 'tool/result' && e.data.message.toolCallId === id)?.data.message;
   assert.equal(message?.isError, false, 'read-only list_agents must actually succeed');
   const messages = lastRequest.messages;
   const call = messages.findIndex(m => m.tool_calls?.some(c => c.id === id && c.function.name === 'list_agents'));
@@ -195,16 +191,16 @@ async function check(id, label) {
   await page.keyboard.press('Escape');
 }
 async function pick(id, label) {
-  const before = latest().count;
+  const before = latest().history;
   await chip().click();
   await page.getByRole('menuitemradio').getByText(label, { exact: true }).click();
   await check(id, label);
-  assert.equal(latest().count, before);
+  assert.deepEqual(latest().history, before);
   console.log('Bound, recorded, checked, history intact:', id);
 }
 try {
   browser = await chromium.launch({ executablePath: process.env.BROWSER_PATH, headless: true });
-  install(previous, 'old');
+  install(previous);
   await boot();
   await page.locator('input[type=file][multiple]:enabled').last().setInputFiles({
     name: 'dms-marker.txt', mimeType: 'text/plain', buffer: Buffer.from('attachment verification'),
@@ -212,7 +208,7 @@ try {
   await page.getByRole('button', { name: /移除文件 dms-marker.txt/ }).waitFor();
   toolId = 'call_dms';
   await message('history-marker ' + 'abc'.repeat(110) + ' end-marker');
-  const original = history();
+  const original = latest().history;
   const standard = lastRequest.names;
   console.log('History', original.map(e => e.type));
   verifyTool('call_dms');
@@ -220,22 +216,23 @@ try {
     block.attachment?.name === 'dms-marker.txt' && block.attachment.attachmentId)), 'attachment missing');
   await check('standard', '标准');
   await stop();
-  install(candidate, 'new');
+  install(candidate, version);
   await reopen();
   await submit('/mode standard');
   await until(() => latest().type === 'command/done', 'resumed agent');
   await check('standard', '标准');
-  assert.equal(latest().count, original.length);
+  assert.deepEqual(latest().history, original);
   const done = latest().seq;
   await submit('/mode --id=mini');
   await until(() => latest().type === 'command/done' && latest().seq > done, 'exact stale selection');
   await check('standard', '标准');
-  assert.equal(latest().count, original.length);
+  assert.deepEqual(latest().history, original);
   await pick('ptc', 'PTC');
   await message('after-ptc');
-  assert.notDeepEqual(lastRequest.names, standard, 'PTC still exposes the standard tool set');
+  assert.deepEqual(lastRequest.names, ['run_code'], 'wrong PTC tools');
   await pick('cordis', '创造');
   await message('after-creator');
+  assert.deepEqual(lastRequest.names, standard, 'wrong Creator tools');
   await pick('standard', '标准');
   toolId = 'call_after_switch';
   await message('standard-tool-check');
@@ -277,7 +274,7 @@ try {
   assert.equal(started.recorded, started.live);
   assert.ok(JSON.stringify(lastRequest.messages).includes('race-followup'));
   const minimal = lastRequest.names;
-  assert.notDeepEqual(minimal, standard, 'queued turn used standard tools');
+  assert.deepEqual(minimal, ['cua_run_code', 'pwsh', 'read_image'], 'wrong Minimal tools');
   await check('minimal', '极简');
   console.log('Maintenance race: selection precedes queued turn');
   await stop();
@@ -291,15 +288,14 @@ try {
   await reopen();
   await message('after-uninstall');
   assert.equal(await chip().count(), 0);
-  const afterUninstall = latest().count;
+  const afterUninstall = latest().history;
   console.log('Restart and uninstall passed');
   await stop();
-  install(candidate, 'reinstall');
+  install(candidate, version);
   await reopen();
   await submit('/mode standard');
-  await chip().getByText('标准').waitFor();
   await check('standard', '标准');
-  assert.equal(latest().count, afterUninstall);
+  assert.deepEqual(latest().history, afterUninstall);
   assert.equal(events().filter(e => e.type === 'while-running').length, 1);
   await page.getByRole('button', { name: '新建会话', exact: true }).first().click();
   await page.getByRole('button', { name: '标准模式' }).waitFor();

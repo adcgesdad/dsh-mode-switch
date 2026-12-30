@@ -195,14 +195,12 @@ try {
   await trigger.click();
   await options.getByText('PTC').click();
   const alert = page.getByRole('alert');
-  await alert.waitFor();
   assert.match(await alert.innerText(), /^当前回合/);
   await alert.waitFor({ state: 'hidden', timeout: 6000 });
   host.agent.session.boundary.openTurnStartSeq = null;
   host.agent.ctx.live = 'standard';
   await trigger.click();
   await options.getByText('PTC').click();
-  await alert.waitFor();
   assert.match(await alert.innerText(), /状态异常/);
   await alert.getByRole('button').click();
   await alert.waitFor({ state: 'hidden' });

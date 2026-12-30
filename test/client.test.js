@@ -83,7 +83,9 @@ test('only explicit command success is accepted', async () => {
 
 test('transport loss leaves the outcome unconfirmed', async () => {
   const { client } = mount(null, async () => { throw Error('offline'); });
-  assert.equal((await client.switchMode('a', 'ptc')).persistent, true);
+  const note = await client.switchMode('a', 'ptc');
+  assert.equal(note.persistent, true);
+  assert.match(note.text, /\/mode/);
 });
 
 test('late success cannot turn a timeout into a retry or a success notification', async () => {
