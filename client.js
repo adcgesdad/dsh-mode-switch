@@ -153,30 +153,30 @@ window.__ModuleLoader__.load({
       }, [button, close]);
 
       function navigate(event) {
-        const keys = ['ArrowDown', 'ArrowUp', 'Escape', 'Home', 'End'];
-        if (!keys.includes(event.key)) return;
+        const items = menu.current.querySelectorAll('button');
+        const index = Array.prototype.indexOf.call(items, document.activeElement);
+        const next = { Home: 0, End: items.length - 1, ArrowUp: index - 1, ArrowDown: index + 1 }[event.key];
+        if (event.key !== 'Escape' && next === undefined) return;
         event.preventDefault();
         event.stopPropagation();
         if (event.key === 'Escape') return close(true);
-        const items = Array.from(menu.current.querySelectorAll('button'));
-        if (!items.length) return;
-        const index = items.indexOf(document.activeElement);
-        const next = { Home: 0, End: items.length - 1, ArrowUp: index - 1, ArrowDown: index + 1 };
-        items[(next[event.key] + items.length) % items.length].focus();
+        if (items.length) items[(next + items.length) % items.length].focus();
       }
 
       return createPortal(h('div', {
         ref: menu, className: 'dms-panel dms-menu', role: 'menu', tabIndex: -1,
         'aria-label': copy.title, onKeyDown: navigate,
       },
-      roster?.error && h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
-        onClick: reload }, roster.error + ' · ' + copy.retry),
-      !roster?.error && !roster?.items.length && h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading),
-      roster?.items?.map(option => h('button', {
-        key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
-        role: 'menuitemradio', 'aria-checked': option.id === current,
-        onClick: () => pick(option.id),
-      }, h('span', null, label(option))))), document.body);
+      roster?.error
+        ? h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
+          onClick: reload }, roster.error + ' · ' + copy.retry)
+        : !roster?.items.length
+          ? h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading)
+          : roster.items.map(option => h('button', {
+            key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
+            role: 'menuitemradio', 'aria-checked': option.id === current,
+            onClick: () => pick(option.id),
+          }, h('span', null, label(option))))), document.body);
     }
 
     function Chip({ client, sessionId, current, running }) {
@@ -213,7 +213,6 @@ window.__ModuleLoader__.load({
       }
       const shown = current ? label(preset ?? { id: current }) : copy.mode;
       return h(React.Fragment, null,
-        h('style', null, css),
         h('button', {
           className: 'dms-trigger', type: 'button', ref: button, title: running ? copy.running : copy.title,
           'aria-haspopup': 'menu', 'aria-expanded': expanded, disabled,
@@ -256,6 +255,11 @@ window.__ModuleLoader__.load({
     return {
       inject: ['slots', 'remote', 'remote:agentPresets', 'remote:commands'],
       apply(ctx) {
+        if (document.head && !document.getElementById('dms-style')) {
+          const style = Object.assign(document.createElement('style'), { id: 'dms-style', textContent: css });
+          document.head.appendChild(style);
+          ctx.effect?.(() => () => style.remove());
+        }
         const client = createClient(ctx.remote);
         const slot = 'conversation.session.header.utilities';
         function ModeChip(props) {

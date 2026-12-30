@@ -34,15 +34,15 @@ function events() {
   }
   return rows;
 }
-const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version;
+const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
+const version = readJson(new URL('../package.json', import.meta.url)).version;
 console.log('Isolated profile', dir, 'DSH', dsh('-V').trim());
-dsh('web', '--help');
 
 function install(zip, expectedVersion) {
   const dest = mkdtempSync(join(dir, 'plugin-'));
   execFileSync('tar.exe', ['-xf', resolve(zip), '-C', dest]);
   const root = join(dest, 'dsh-mode-switch');
-  const { name, version: packaged } = JSON.parse(readFileSync(join(root, 'package.json')));
+  const { name, version: packaged } = readJson(join(root, 'package.json'));
   assert.equal(name, 'dsh-mode-switch');
   if (!expectedVersion) {
     assert.match(packaged, /^\d+\.\d+\.\d+$/);
@@ -52,8 +52,8 @@ function install(zip, expectedVersion) {
     assert.ok(statSync(join(root, file), { throwIfNoEntry: false })?.isFile(), 'missing ' + file);
   dsh('plugin', '--profile', 'web', 'add', root, '--offline');
   const installed = join(web, 'node_modules/dsh-mode-switch/package.json');
-  assert.equal(JSON.parse(readFileSync(installed)).version, packaged);
-  assert.ok(JSON.parse(readFileSync(join(web, 'package.json'))).dsh.profile.bundles.includes('dsh-mode-switch'));
+  assert.equal(readJson(installed).version, packaged);
+  assert.ok(readJson(join(web, 'package.json')).dsh.profile.bundles.includes('dsh-mode-switch'));
   console.log('Installed', packaged);
 }
 
@@ -174,10 +174,11 @@ function verifyTool(id) {
   const call = messages.findIndex(m => m.tool_calls?.some(c => c.id === id && c.function.name === 'list_agents'));
   assert.ok(call >= 0 && messages[call + 1]?.tool_call_id === id, 'model must receive matching result');
 }
+const sessionItem = (p = page) =>
+  p.getByRole('treeitem', { name: /DSH acceptance|DSH test answer|history-marker/ }).first();
 async function reopen() {
   await boot();
-  const item = page.getByRole('treeitem', { name: /DSH acceptance|DSH test answer|history-marker/ }).first();
-  await item.click();
+  await sessionItem().click();
   await page.getByText(/history-marker/).first().waitFor();
 }
 const latest = () => events().at(-1);
@@ -243,7 +244,7 @@ try {
   const completed = turns().length;
   const other = await page.context().newPage();
   await other.goto(url);
-  await other.getByRole('treeitem', { name: /DSH acceptance|DSH test answer|history-marker/ }).first().click();
+  await sessionItem(other).click();
   await other.locator('.dms-trigger').click();
   await other.getByRole('menuitemradio').first().waitFor();
   await submit('active-turn');
@@ -284,7 +285,7 @@ try {
   assert.deepEqual(lastRequest.names, minimal);
   await stop();
   dsh('plugin', '--profile', 'web', 'remove', 'dsh-mode-switch');
-  assert.ok(!JSON.parse(readFileSync(join(web, 'package.json'))).dsh.profile.bundles.includes('dsh-mode-switch'));
+  assert.ok(!readJson(join(web, 'package.json')).dsh.profile.bundles.includes('dsh-mode-switch'));
   await reopen();
   await message('after-uninstall');
   assert.equal(await chip().count(), 0);
