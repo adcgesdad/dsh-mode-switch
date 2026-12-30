@@ -94,9 +94,10 @@ async function performSwitch(api, before, id) {
 }
 
 const names = new Map([
-  ['standard', ['标准', 'standard', 'std']],
+  ['standard', ['标准', 'std']],
+  ['chat', ['Chat']],
   ['ptc', ['PTC']],
-  ['minimal', ['极简', 'minimal', 'min']],
+  ['minimal', ['极简', 'min']],
   ['cordis', ['创造', 'creator']],
 ]);
 const label = id => names.get(id)?.[0] ?? id;
@@ -146,15 +147,14 @@ export function apply(ctx) {
     input: { hint: '<模式名>' },
     async handler({ agent, rawInput }) {
       const previous = queues.get(agent.id) ?? Promise.resolve();
-      const task = previous.then(() => switchNow(createAdapter(ctx, agent), String(rawInput ?? '').trim()));
-      const settled = task.catch(() => undefined);
-      queues.set(agent.id, settled);
+      const task = previous
+        .then(() => switchNow(createAdapter(ctx, agent), String(rawInput ?? '').trim()))
+        .catch(error => failure('REGISTRY_UNAVAILABLE', `模式命令失败：${describe(error)}`));
+      queues.set(agent.id, task);
       try {
         return await task;
-      } catch (error) {
-        return failure('REGISTRY_UNAVAILABLE', `模式命令失败：${describe(error)}`);
       } finally {
-        if (queues.get(agent.id) === settled) queues.delete(agent.id);
+        if (queues.get(agent.id) === task) queues.delete(agent.id);
       }
     },
   }), 'mode-switch: /mode command');

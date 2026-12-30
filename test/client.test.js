@@ -6,10 +6,12 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 
 function mount(list, execute) {
-  let plugin, render;
+  let plugin, render, client;
   const React = {
     Component: class {},
-    createElement: (type, props, children) => ({ type, props, children }),
+    createElement(_type, props) {
+      if (props?.client) client = props.client;
+    },
   };
   vm.runInNewContext(source, {
     document: { documentElement: { lang: 'zh' } },
@@ -19,8 +21,8 @@ function mount(list, execute) {
     remote: { agentPresets: { list }, commands: { execute } },
     slots: { inject: (_, f) => f(), register: (_, view) => { render = view; } },
   });
-  const view = sessionId => render({ sessionId });
-  return { client: view('a').children.props.client, view };
+  render({ sessionId: 'a' });
+  return { client };
 }
 
 const response = (...ids) => ({ ok: true, value: { presets: ids.map(id => ({ id })) } });
@@ -71,7 +73,7 @@ test('only explicit command success is accepted', async () => {
   assert.equal(await client.switchMode('a', 'ptc'), null);
 });
 
-test('session changes force a new component lifetime', () => {
-  const { view } = mount();
-  assert.notEqual(view('a').props.key, view('b').props.key);
+test('transport errors keep their message without a synthetic code', async () => {
+  const { client } = mount(null, async () => { throw Error('offline'); });
+  assert.equal(await client.switchMode('a', 'ptc'), 'offline');
 });

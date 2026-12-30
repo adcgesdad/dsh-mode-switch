@@ -10,14 +10,15 @@ window.__ModuleLoader__.load({
       mode: '模式', title: '切换模式', busy: '切换中…', empty: '暂无可用模式',
       failed: '未收到有效的切换结果', close: '关闭', loading: '加载中…', offline: '无法刷新模式列表',
       running: '当前回合正在执行，结束后可切换模式', retry: '重新加载',
-      names: ['标准', 'Chat', 'PTC', '极简', '创造'],
     } : {
       mode: 'Mode', title: 'Switch mode', busy: 'Switching…', empty: 'No modes available',
       failed: 'Invalid switch response', close: 'Dismiss', loading: 'Loading…', offline: 'Could not refresh modes',
       running: 'Wait for the current turn to finish before switching', retry: 'Retry',
-      names: ['Standard', 'Chat', 'PTC', 'Minimal', 'Creator'],
     };
-    const names = new Map(['standard', 'chat', 'ptc', 'minimal', 'cordis'].map((id, i) => [id, copy.names[i]]));
+    const names = new Map([
+      ['standard', zh ? '标准' : 'Standard'], ['chat', 'Chat'], ['ptc', 'PTC'],
+      ['minimal', zh ? '极简' : 'Minimal'], ['cordis', zh ? '创造' : 'Creator'],
+    ]);
     const label = ({ id, name }) => (typeof name === 'string' && name.trim()) || names.get(id) || id;
 
     function createClient(remote) {
@@ -33,17 +34,16 @@ window.__ModuleLoader__.load({
           }
         },
         async switchMode(sessionId, id) {
-          const remoteFailure = reason => '[REMOTE_FAILED] ' + (reason || copy.failed);
-          if (!sessionId) return remoteFailure();
+          if (!sessionId) return copy.failed;
           try {
             const reply = await remote.commands.execute(sessionId, '/mode ' + id, []);
-            if (reply?.ok !== true) return remoteFailure(reply?.error?.message);
+            if (reply?.ok !== true) return reply?.error?.message || copy.failed;
             const result = reply.value?.result;
             if (result?.kind === 'success') return null;
             return result?.kind === 'error' && typeof result.text === 'string' && result.text
-              ? result.text : remoteFailure();
+              ? result.text : copy.failed;
           } catch (error) {
-            return remoteFailure(error?.message);
+            return error?.message || copy.failed;
           }
         },
       };
@@ -118,20 +118,8 @@ window.__ModuleLoader__.load({
       }, [button, menu, roster]);
     }
 
-    function ModeMenu({ button, client, current, close, pick, onLabel }) {
+    function ModeMenu({ button, roster, current, close, pick, reload }) {
       const menu = React.useRef(null);
-      const [roster, setRoster] = React.useState(null);
-      React.useEffect(() => {
-        if (roster) return;
-        let active = true;
-        client.roster().then(result => {
-          if (active) setRoster(result);
-        });
-        return () => { active = false; };
-      }, [client, roster]);
-      React.useEffect(() => {
-        if (roster?.items) onLabel(roster.items.find(p => p.id === current));
-      }, [roster, current, onLabel]);
       useMenuPosition(button, menu, roster);
       React.useEffect(() => {
         function outside(event) {
@@ -170,55 +158,61 @@ window.__ModuleLoader__.load({
         'aria-label': copy.title, onKeyDown: navigate,
       },
       roster?.error && h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
-        onClick: () => setRoster(null) }, roster.error + ' · ' + copy.retry),
+        onClick: reload }, roster.error + ' · ' + copy.retry),
       !roster?.error && !roster?.items.length && h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading),
       roster?.items?.map(option => h('button', {
         key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
         role: 'menuitemradio', 'aria-checked': option.id === current,
-        onClick: () => pick(option),
+        onClick: () => pick(option.id),
       }, h('span', null, label(option))))), document.body);
     }
 
     function Chip({ client, sessionId, current, running }) {
       const [open, setOpen] = React.useState(false);
       const button = React.useRef(null);
-      const [selected, setSelected] = React.useState();
+      const [roster, setRoster] = React.useState(null);
+      const preset = roster?.items?.find(item => item.id === current);
+      const reload = () => setRoster(previous => ({ items: previous?.items, loading: true }));
       const switching = useModeSwitch(client, sessionId);
       const disabled = switching.busy || running;
       React.useEffect(() => { if (running) setOpen(false); }, [running]);
       React.useEffect(() => {
-        if (!current) return;
+        // A menu pick already has a label. Look up unseen external selections only once.
+        if (!roster?.loading && (!current || preset || roster?.requestedFor === current)) return;
         let active = true;
-        client.roster().then(({ items }) => {
-          if (active) setSelected(items?.find(p => p.id === current));
+        client.roster().then(result => {
+          if (active) setRoster({ ...result, requestedFor: current });
         });
         return () => { active = false; };
-      }, [client, current]);
+      }, [client, current, roster, preset]);
       const close = React.useCallback(restore => {
         setOpen(false);
         if (restore) button.current?.focus();
       }, []);
-      function pick(option) {
+      function pick(id) {
         close(true);
-        if (disabled || option.id === current) return;
-        void switching.execute(option.id);
+        if (!disabled && id !== current) void switching.execute(id);
       }
-      const shown = current ? label(selected?.id === current ? selected : { id: current }) : copy.mode;
+      function toggle() {
+        if (!open) reload();
+        setOpen(!open);
+      }
+      const shown = current ? label(preset ?? { id: current }) : copy.mode;
       return h(React.Fragment, null,
         h('style', null, css),
         h('button', {
           className: 'dms-trigger', type: 'button', ref: button, title: running ? copy.running : copy.title,
           'aria-haspopup': 'menu', 'aria-expanded': open && !disabled, disabled,
-          onClick: () => setOpen(value => !value),
+          onClick: toggle,
           onKeyDown(event) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault();
-              setOpen(true);
+              if (!open) toggle();
             } else if (event.key === 'Escape') close(true);
           },
         }, h('span', null, switching.busy ? copy.busy : shown),
         h('small', { 'aria-hidden': true }, open ? '▴' : '▾')),
-        open && !disabled && h(ModeMenu, { button, client, current, close, pick, onLabel: setSelected }),
+        open && !disabled && h(ModeMenu, { button, roster: roster?.loading ? null : roster, current, close, pick, reload }),
         switching.note && createPortal(h('div', { className: 'dms-panel dms-notice', role: 'alert' },
           switching.note,
           h('button', { className: 'dms-dismiss', type: 'button', 'aria-label': copy.close,

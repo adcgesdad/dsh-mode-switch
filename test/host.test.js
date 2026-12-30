@@ -2,6 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './fixtures/mock-dsh.js';
 
+test('a rejected lookup does not poison a queued switch', async () => {
+  const { run, presets, calls } = fixture();
+  const list = presets.list;
+  presets.list = async () => {
+    presets.list = list;
+    throw Error('offline');
+  };
+  const [first, second] = await Promise.all([run('ptc'), run('minimal')]);
+  assert.equal(first.kind, 'error');
+  assert.equal(second.kind, 'success');
+  assert.deepEqual(calls, ['minimal']);
+});
+
 test('all built-ins switch without altering history', async () => {
   const { run, agent } = fixture();
   agent.session.events.push({ type: 'message' });

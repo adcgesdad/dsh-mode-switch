@@ -64,11 +64,20 @@ try {
     const root = modules['client.react-dom-client.js'].createRoot(document.querySelector('header'));
     const presets = ['standard', 'ptc', 'minimal', 'cordis', ...Array.from({ length: 20 }, (_, i) => 'test' + i)];
     window.calls = [];
+    window.reads = 0;
     window.roster = presets.map(id => ({ id }));
     plugin.apply({
       slots: { inject: (_, callback) => callback(), register: (_, view) => { Chip = view; } },
       remote: {
-        agentPresets: { list: async () => ({ ok: true, value: { presets: window.roster } }) },
+        agentPresets: { list: async () => {
+          window.reads++;
+          const result = { ok: true, value: { presets: window.roster } };
+          if (window.delayNext) {
+            window.delayNext = false;
+            await new Promise(resolve => { window.releaseRead = resolve; });
+          }
+          return result;
+        } },
         commands: { execute: async (id, line) => {
           window.calls.push([id, line]);
           if (id === 'a') return new Promise(resolve => {
@@ -88,6 +97,27 @@ try {
   const trigger = page.locator('.dms-trigger');
   const menu = page.getByRole('menu');
   const options = page.getByRole('menuitemradio');
+  await page.waitForFunction(() => window.reads === 1);
+  await page.evaluate(() => {
+    window.original = window.roster;
+    window.roster = [{ id: 'standard', name: '旧名称' }];
+    window.delayNext = true;
+  });
+  await trigger.click();
+  await page.waitForFunction(() => !!window.releaseRead);
+  assert.equal(await options.count(), 0);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.roster = [{ id: 'standard', name: '新名称' }]; });
+  await trigger.click();
+  await trigger.getByText('新名称').waitFor();
+  await page.evaluate(() => window.releaseRead());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await options.first().innerText(), '新名称');
+  assert.match(await trigger.innerText(), /新名称/);
+  assert.equal(await page.evaluate(() => window.reads), 3);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.roster = window.original; });
+  console.log('stale response ignored and loading menu hides old options');
   await trigger.click();
   await options.first().waitFor();
   await page.evaluate(() => window.show('a', 'standard', true));
@@ -143,14 +173,18 @@ try {
   assert.equal(await page.getByRole('alert').count(), 0);
   await page.mouse.click(1, 1);
   await menu.waitFor({ state: 'hidden' });
+  const previousReads = await page.evaluate(() => window.reads);
   await page.evaluate(() => window.show('c', 'standard'));
   await trigger.getByText('标准').waitFor();
+  await page.waitForFunction(n => window.reads > n, previousReads);
+  const readsBefore = await page.evaluate(() => window.reads);
   for (const [index, label] of [[1, 'PTC'], [2, '极简'], [3, '创造'], [0, '标准']]) {
     await trigger.click();
     await options.nth(index).click();
     await trigger.getByText(label).waitFor();
   }
   assert.deepEqual(host.calls, ['ptc', 'minimal', 'cordis', 'standard']);
+  assert.equal(await page.evaluate(() => window.reads), readsBefore + 4);
   assert.equal(host.agent.session.events.length, 4);
   console.log('four menu selections through host /mode and projection refresh passed');
   host.agent.session.boundary.openTurnStartSeq = 1;

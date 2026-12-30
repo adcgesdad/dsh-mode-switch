@@ -2,6 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './fixtures/mock-dsh.js';
 
+test('chat display name matches the menu without changing its ID', async () => {
+  const { presets, run, calls } = fixture();
+  presets.list = () => [{ id: 'chat' }];
+  assert.match((await run('CHAT')).text, /Chat/);
+  assert.deepEqual(calls, ['chat']);
+});
+
 test('Chinese names, abbreviations and English aliases', async () => {
   const { run, agent } = fixture();
   for (const [arg, id] of Object.entries({
