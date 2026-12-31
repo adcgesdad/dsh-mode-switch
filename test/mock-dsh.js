@@ -1,4 +1,4 @@
-import { apply } from '../../index.js';
+import { apply } from '../index.js';
 
 export function fixture() {
   const makeAgent = id => ({
@@ -22,7 +22,7 @@ export function fixture() {
   const agent = makeAgent('a');
   const calls = [];
   const presets = {
-    list: async () => ['standard', 'minimal', 'ptc', 'cordis'].map(id => ({ id })),
+    list: async () => ['standard', 'chat', 'minimal', 'ptc', 'cordis'].map(id => ({ id })),
     composedPreset: ctx => ctx.live,
     presetForSession: session => session.recorded,
     async recompose(ctx, id) {

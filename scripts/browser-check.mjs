@@ -2,7 +2,7 @@
 import { openSync, readSync, closeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { fixture } from '../test/fixtures/mock-dsh.js';
+import { fixture } from '../test/mock-dsh.js';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
 function reactChunks(path) {
