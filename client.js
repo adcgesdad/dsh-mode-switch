@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     };
     // DSH mirrors its active locale onto <html lang>.
     const copy = () => (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh') ? zh : en;
-    const label = ({ id, name }) => (typeof name === 'string' && name.trim()) || copy().names.get(id) || id;
+    const label = ({ id, name }, text) => (typeof name === 'string' && name.trim()) || text.names.get(id) || id;
     function watchLanguage(notify) {
       const observer = new MutationObserver(notify);
       observer.observe(document.documentElement, { attributeFilter: ['lang'] });
@@ -30,11 +30,10 @@ window.__ModuleLoader__.load({
 
     // End the UI wait only. A lost reply does not imply the host cancelled the command.
     async function waitForReply(request, fallback) {
-      let timer;
+      const { promise, resolve } = Promise.withResolvers();
+      const timer = setTimeout(() => resolve(fallback), 20000);
       try {
-        return await Promise.race([request(), new Promise(resolve => {
-          timer = setTimeout(() => resolve(fallback), 20000);
-        })]);
+        return await Promise.race([request(), promise]);
       } catch {
         return fallback;
       } finally {
@@ -62,10 +61,9 @@ window.__ModuleLoader__.load({
             const result = reply.value?.result;
             if (result?.kind === 'success') return null;
             if (result?.kind !== 'error' || typeof result.text !== 'string' || !result.text) return uncertain;
-            return {
-              text: result.text.replace(/^\[ROLLBACK_FAILED\] /, ''),
-              persistent: result.text.startsWith('[ROLLBACK_FAILED]'),
-            };
+            const prefix = '[ROLLBACK_FAILED] ';
+            const persistent = result.text.startsWith(prefix);
+            return { text: persistent ? result.text.slice(prefix.length) : result.text, persistent };
           }, uncertain);
         },
       };
@@ -100,7 +98,7 @@ window.__ModuleLoader__.load({
         max-height:70vh; padding:10px; overflow-wrap:anywhere }
     `;
 
-    function useModeSwitch(client, sessionId) {
+    function useModeSwitch(copy, client, sessionId) {
       const [busy, setBusy] = React.useState(false);
       const [note, setNote] = React.useState(null);
       React.useEffect(() => {
@@ -117,7 +115,7 @@ window.__ModuleLoader__.load({
           setBusy(false);
         }
       }
-      return { busy, execute, note: note?.text ?? (note && copy()[note.key]), dismiss: () => setNote(null) };
+      return { busy, execute, note: note && (note.text ?? copy[note.key]), dismiss: () => setNote(null) };
     }
 
     function useMenuPosition(button, menu, roster) {
@@ -180,7 +178,7 @@ window.__ModuleLoader__.load({
         key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
         role: 'menuitemradio', 'aria-checked': option.id === current,
         onClick: () => pick(option.id),
-      }, h('span', null, label(option))))), document.body);
+      }, h('span', null, label(option, copy))))), document.body);
     }
 
     function Chip({ copy, client, sessionId, current, running }) {
@@ -189,7 +187,7 @@ window.__ModuleLoader__.load({
       const [roster, setRoster] = React.useState(null);
       const preset = roster?.items?.find(item => item.id === current);
       const reload = () => setRoster(previous => ({ items: previous?.items, loading: true }));
-      const switching = useModeSwitch(client, sessionId);
+      const switching = useModeSwitch(copy, client, sessionId);
       const disabled = switching.busy || running;
       const expanded = open && !disabled;
       React.useEffect(() => { if (running) setOpen(false); }, [running]);
@@ -215,7 +213,7 @@ window.__ModuleLoader__.load({
         if (!open) reload();
         setOpen(!open);
       }
-      const shown = current ? label(preset ?? { id: current }) : copy.mode;
+      const shown = current ? label(preset ?? { id: current }, copy) : copy.mode;
       return h(React.Fragment, null,
         h('style', null, css),
         h('button', {

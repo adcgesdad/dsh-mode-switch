@@ -18,7 +18,7 @@
 ## 重现
 
 1. 在仓库根目录使用 Node 24 以上版本运行 `npm run check` 和 `npm test`。GitHub Actions 只运行这两项。
-2. 让 Node 能解析 Playwright。设置 `DSH_EXE` 为 DeepSeek Harness.exe 的绝对路径，`DSH_ASAR` 为它的 resources/app.asar，`BROWSER_PATH` 为 Edge 或 Chromium 的路径。运行 `npm run test:browser`。此层使用 DSH 的 React 模块及模拟服务，验证键盘、布局、失败重试和响应乱序。
+2. 让 Node 能解析 `playwright-core`。设置 `DSH_EXE` 为 DeepSeek Harness.exe 的绝对路径，`DSH_ASAR` 为它的 resources/app.asar，`BROWSER_PATH` 为 Edge 或 Chromium 的路径。运行 `npm run test:browser`。此层使用 DSH 的 React 模块及模拟服务，验证键盘、布局、失败重试和响应乱序。
 3. 在 Windows DSH 0.4.0-rc.2 桌面版运行 `npm run test:acceptance -- <上一稳定版.zip> <候选.zip>`。仅使用可信 ZIP，根目录为 dsh-mode-switch。脚本用 tar.exe 解压，在独立 DSH_HOME 安装并启动 Web，模型使用本机固定响应端点。
 4. 本机隔离配置中，标准模式可调用 list_agents，创造与标准工具集相同，聊天仅有 web_fetch（本地测试端点不提供 web_search），PTC 仅有 run_code，极简提供 cua_run_code、pwsh、read_image。环境不同须独立核实预期工具集后再验收。
 5. 修改验收逻辑时，在临时副本注入错误匹配、漏写选择、绕过维护、损坏历史、旧列表、误报成功、空白提示、错误工具集及 ZIP 缺件。对照新旧结果，排除无关失败。完整会话快照仅保留在本地 events.jsonl 中，探针不得打包。

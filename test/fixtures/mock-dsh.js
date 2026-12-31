@@ -28,7 +28,6 @@ export function fixture() {
     async recompose(ctx, id) {
       calls.push(id);
       ctx.live = id;
-      return { id };
     },
   };
   let handler;
