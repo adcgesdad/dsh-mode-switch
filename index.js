@@ -12,7 +12,7 @@ const names = new Map([
   ['minimal', ['极简', 'min']],
   ['cordis', ['创造', 'creator']],
 ]);
-const label = (id, roster) => roster.find(p => p.id === id)?.name?.trim() || names.get(id)?.[0] || id;
+const label = ({ id, name }) => name?.trim() || names.get(id)?.[0] || id;
 const normalize = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 
 // DSH preserves only kind/text. The client keeps this marked warning on screen.
@@ -86,10 +86,10 @@ async function switchNow(presets, agent, wanted) {
     const live = presets.composedPreset(agent.ctx);
     const recorded = presets.presetForSession(agent.session);
     const current = live ?? recorded;
-    const lines = [`${live ? '当前模式' : '记录模式（实际未知）'}：${label(current ?? '未知', roster)}`];
+    const lines = [`${live ? '当前模式' : '记录模式（实际未知）'}：${label(roster.find(p => p.id === current) ?? { id: current ?? '未知' })}`];
     if (live && recorded && live !== recorded) lines.push(`记录模式：${recorded}（与实际不一致）`);
     lines.push('可用模式');
-    for (const { id } of roster) lines.push(`${id === current ? '●' : '○'} ${label(id, roster)}  ${id}`);
+    for (const preset of roster) lines.push(`${preset.id === current ? '●' : '○'} ${label(preset)}  ${preset.id}`);
     lines.push('使用 /mode <模式名> 切换');
     return success(lines.join('\n'));
   }
@@ -97,14 +97,12 @@ async function switchNow(presets, agent, wanted) {
   if (!found.length) return failure(`未找到模式「${wanted}」。可选：${roster.map(p => p.id).join(' / ')}`);
   if (found.length > 1) return failure(`匹配到多个模式，请输入完整 ID：${found.map(p => p.id).join(' / ')}`);
   // DSH admits maintenance only when truly idle and defers wakes until recovery settles.
-  const { id } = found[0];
-  let job;
+  const preset = found[0];
   try {
-    job = agent.runMaintenance(signal => performSwitch(presets, agent, id, label(id, roster), signal));
+    return agent.runMaintenance(signal => performSwitch(presets, agent, preset.id, label(preset), signal));
   } catch {
     return failure('当前会话正在执行，请等待结束后再切换。');
   }
-  return job;
 }
 
 export function apply(ctx) {

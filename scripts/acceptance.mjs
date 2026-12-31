@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright-core');
 const [previous, candidate] = process.argv.slice(2);
 assert.ok(previous && candidate, 'expected previous.zip candidate.zip');
 const dir = mkdtempSync(join(resolve(process.env.DMS_OUTPUT || tmpdir()), 'dms-'));

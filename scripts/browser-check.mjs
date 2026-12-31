@@ -3,7 +3,7 @@ import { openSync, readSync, closeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { fixture } from '../test/fixtures/mock-dsh.js';
-const { chromium } = createRequire(import.meta.url)('playwright');
+const { chromium } = createRequire(import.meta.url)('playwright-core');
 
 function reactChunks(path) {
   const fd = openSync(path, 'r');
@@ -127,7 +127,7 @@ try {
   await page.evaluate(() => window.show('a', 'standard', false));
   await page.waitForFunction(() => !document.querySelector('.dms-trigger').disabled);
   assert.equal(await menu.count(), 0);
-  await page.evaluate(() => { window.saved = window.roster; window.roster = null; });
+  await page.evaluate(() => { window.original = window.roster; window.roster = null; });
   await trigger.click();
   const retry = page.getByRole('menuitem', { name: /重新加载/ });
   await retry.waitFor();
@@ -141,7 +141,7 @@ try {
   await trigger.click();
   await options.getByText('自定义模式').waitFor();
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { window.roster = window.saved; window.show('a', 'standard'); });
+  await page.evaluate(() => { window.roster = window.original; window.show('a', 'standard'); });
   await trigger.getByText('标准').waitFor();
   console.log('live disable, menu dismissal, retry and custom labels passed');
   for (const theme of ['light', 'dark']) {
