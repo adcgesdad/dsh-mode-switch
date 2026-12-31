@@ -13,7 +13,7 @@ const names = new Map([
   ['cordis', ['创造', 'creator']],
 ]);
 const label = ({ id, name }) => name?.trim() || names.get(id)?.[0] || id;
-const normalize = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
+const normalize = value => value.trim().toLowerCase();
 
 // DSH preserves only kind/text. The client keeps this marked warning on screen.
 function abnormal(state, reason) {
@@ -66,12 +66,12 @@ function candidates(input, roster) {
     const encoded = input.slice(5);
     return roster.filter(p => encodeURIComponent(p.id) === encoded);
   }
-  const key = normalize(input);
+  const key = input.toLowerCase();
   for (const matches of [
     p => p.id === input,
     p => normalize(p.id) === key,
-    p => normalize(p.name) === key,
-    p => names.get(p.id)?.some(alias => normalize(alias) === key),
+    p => typeof p.name === 'string' && normalize(p.name) === key,
+    p => names.get(p.id)?.some(alias => alias.toLowerCase() === key),
     p => normalize(p.id).startsWith(key),
   ]) {
     const found = roster.filter(matches);
