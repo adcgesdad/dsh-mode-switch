@@ -46,11 +46,10 @@ try {
     header { height:30px; overflow:hidden; transform:translateX(0); position:fixed; right:0; bottom:0 }
   </style><aside><div></div></aside><header></header></html>`);
   await page.evaluate(() => {
-    const modules = {};
+    const modules = window.modules = {};
     window.__ModuleLoader__ = {
       load({ chunk, factory }) { modules[chunk ?? 'plugin'] = factory(key => modules[key.replace('./', '')]); },
     };
-    window.modules = modules;
   });
   for (const content of chunks) await page.addScriptTag({ content });
   await page.evaluate(() => {
@@ -127,7 +126,7 @@ try {
   await page.evaluate(() => window.show('a', 'standard', false));
   await page.waitForFunction(() => !document.querySelector('.dms-trigger').disabled);
   assert.equal(await menu.count(), 0);
-  await page.evaluate(() => { window.original = window.roster; window.roster = null; });
+  await page.evaluate(() => { window.roster = null; });
   await trigger.click();
   const retry = page.getByRole('menuitem', { name: /重新加载/ });
   await retry.waitFor();

@@ -124,11 +124,7 @@ test('custom preset and unique prefix work, broken preset excluded', async () =>
 test('same agent queues, different agents proceed independently', async () => {
   const { presets, run, makeAgent, calls } = fixture();
   const gate = Promise.withResolvers();
-  const original = presets.recompose;
-  presets.recompose = async (ctx, id) => {
-    if (id === 'ptc') await gate.promise;
-    return original(ctx, id);
-  };
+  presets.before = async (ctx, id) => { if (id === 'ptc') await gate.promise; };
   const first = run('ptc');
   const second = run('minimal');
   await run('cordis', makeAgent('b'));
@@ -149,11 +145,7 @@ test('competing work taking the maintenance slot prevents rebind', async () => {
 test('maintenance covers publication, verification and recovery', async () => {
   const { run, agent, presets } = fixture();
   const stages = [];
-  const bind = presets.recompose;
-  presets.recompose = async (ctx, id) => {
-    stages.push([id, agent.busy]);
-    return bind(ctx, id);
-  };
+  presets.before = (ctx, id) => { stages.push([id, agent.busy]); };
   agent.session.append = () => { stages.push(['record', agent.busy]); throw Error('disk'); };
   assert.equal((await run('ptc')).kind, 'error');
   assert.deepEqual(stages, [['ptc', true], ['record', true], ['standard', true]]);
@@ -181,7 +173,7 @@ test('unknown live mode and conflicting records block writes', async () => {
 
 test('rejected rebind leaves the session untouched', async () => {
   const { run, presets, agent } = fixture();
-  presets.recompose = async () => { throw Error('invalid'); };
+  presets.before = () => { throw Error('invalid'); };
   assert.equal((await run('ptc')).text, '切换失败：invalid');
   assert.equal(agent.ctx.live, 'standard');
   assert.deepEqual(agent.session.events, []);
@@ -189,12 +181,7 @@ test('rejected rebind leaves the session untouched', async () => {
 
 test('failed rebind after mutation is recovered and queue still works', async () => {
   const { run, presets, agent } = fixture();
-  const original = presets.recompose;
-  presets.recompose = async (ctx, id) => {
-    if (id !== 'ptc') return original(ctx, id);
-    ctx.live = id;
-    throw Error('partial');
-  };
+  presets.after = (ctx, id) => { if (id === 'ptc') throw Error('partial'); };
   assert.match((await run('ptc')).text, /已恢复/);
   assert.equal(agent.ctx.live, 'standard');
   assert.equal((await run('minimal')).kind, 'success');
@@ -202,11 +189,7 @@ test('failed rebind after mutation is recovered and queue still works', async ()
 
 test('cancellation during rebind restores the binding without recording', async () => {
   const { run, presets, agent, calls } = fixture();
-  const original = presets.recompose;
-  presets.recompose = async (ctx, id) => {
-    agent.controller.abort();
-    return original(ctx, id);
-  };
+  presets.after = () => { agent.controller.abort(); };
   assert.match((await run('ptc')).text, /已恢复/);
   assert.deepEqual(calls, ['ptc', 'standard']);
   assert.deepEqual(agent.session.events, []);
@@ -223,11 +206,7 @@ test('rejected append restores binding without adding events', async () => {
 test('rollback failure reported explicitly', async () => {
   const { run, presets, agent } = fixture();
   agent.session.append = () => { throw Error('write'); };
-  const original = presets.recompose;
-  presets.recompose = (ctx, id) => {
-    if (id === 'standard') throw Error('restore');
-    return original(ctx, id);
-  };
+  presets.before = (ctx, id) => { if (id === 'standard') throw Error('restore'); };
   assert.match((await run('ptc')).text, /^\[ROLLBACK_FAILED\] .*恢复失败：restore/);
   assert.match((await run('standard')).text, /^\[ROLLBACK_FAILED\] /);
 });
@@ -238,11 +217,7 @@ test('external changes during rebind are never overwritten', async () => {
     agent => { agent.session.recorded = 'other'; },
   ]) {
     const { run, presets, agent, calls } = fixture();
-    presets.recompose = async (ctx, id) => {
-      calls.push(id);
-      ctx.live = id;
-      change(agent);
-    };
+    presets.after = () => { change(agent); };
     assert.match((await run('ptc')).text, /^\[ROLLBACK_FAILED\] /);
     assert.deepEqual(calls, ['ptc']);
     assert.deepEqual(agent.session.events, []);

@@ -66,7 +66,7 @@ function candidates(input, roster) {
     const encoded = input.slice(5);
     return roster.filter(p => encodeURIComponent(p.id) === encoded);
   }
-  const key = input.toLowerCase();
+  const key = normalize(input);
   for (const matches of [
     p => p.id === input,
     p => normalize(p.id) === key,

@@ -26,8 +26,10 @@ export function fixture() {
     composedPreset: ctx => ctx.live,
     presetForSession: session => session.recorded,
     async recompose(ctx, id) {
+      await presets.before?.(ctx, id);
       calls.push(id);
       ctx.live = id;
+      await presets.after?.(ctx, id);
     },
   };
   let handler;

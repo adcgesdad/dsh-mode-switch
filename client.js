@@ -8,14 +8,14 @@ window.__ModuleLoader__.load({
     const zh = {
       names: new Map([['standard', '标准'], ['chat', '聊天'], ['ptc', 'PTC'], ['minimal', '极简'], ['cordis', '创造']]),
       mode: '模式', title: '切换模式', busy: '切换中…', empty: '暂无可用模式',
-      failed: '未收到有效的切换结果', close: '关闭', loading: '加载中…', offline: '无法刷新模式列表',
+      close: '关闭', loading: '加载中…', offline: '无法刷新模式列表',
       uncertain: '未确认切换结果，请在连接恢复后用 /mode 核对当前模式。',
       running: '当前回合正在执行，结束后可切换模式', retry: '重新加载',
     };
     const en = {
       names: new Map([['standard', 'Standard'], ['chat', 'Chat'], ['ptc', 'PTC'], ['minimal', 'Minimal'], ['cordis', 'Creator']]),
       mode: 'Mode', title: 'Switch mode', busy: 'Switching…', empty: 'No modes available',
-      failed: 'Invalid switch response', close: 'Dismiss', loading: 'Loading…', offline: 'Could not refresh modes',
+      close: 'Dismiss', loading: 'Loading…', offline: 'Could not refresh modes',
       uncertain: 'Switch unconfirmed. Check /mode after reconnecting.',
       running: 'Wait for the current turn to finish before switching', retry: 'Retry',
     };
@@ -54,7 +54,6 @@ window.__ModuleLoader__.load({
           }, offline);
         },
         async switchMode(sessionId, id) {
-          if (!sessionId) return { key: 'failed' };
           return waitForReply(async () => {
             const reply = await remote.commands.execute(sessionId, '/mode --id=' + encodeURIComponent(id), []);
             if (reply?.ok !== true) return uncertain;
@@ -133,7 +132,7 @@ window.__ModuleLoader__.load({
         const active = el.querySelector('[aria-checked=true]') ?? el.querySelector('button');
         (active ?? el).focus({ preventScroll: true });
         if (active) el.scrollTop = Math.max(0, active.offsetTop - el.clientHeight / 2);
-      }, [button, menu, roster]);
+      }, [roster]);
     }
 
     function ModeMenu({ copy, button, roster, current, close, pick, reload }) {
@@ -154,7 +153,7 @@ window.__ModuleLoader__.load({
         window.addEventListener('scroll', move, { capture: true, signal });
         window.addEventListener('resize', move, { signal });
         return () => controller.abort();
-      }, [button, close]);
+      }, []);
 
       function navigate(event) {
         const items = [...menu.current.querySelectorAll('button')];
@@ -171,10 +170,10 @@ window.__ModuleLoader__.load({
         ref: menu, className: 'dms-panel dms-menu', role: 'menu', tabIndex: -1,
         'aria-label': copy.title, onKeyDown: navigate,
       },
-      roster?.error && h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
-        onClick: reload }, copy.offline + ' · ' + copy.retry),
-      !roster?.error && !roster?.items.length && h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading),
-      roster?.items?.map(option => h('button', {
+      roster?.error ? h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
+        onClick: reload }, copy.offline + ' · ' + copy.retry)
+      : !roster?.items?.length ? h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading)
+      : roster.items.map(option => h('button', {
         key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
         role: 'menuitemradio', 'aria-checked': option.id === current,
         onClick: () => pick(option.id),
@@ -202,7 +201,7 @@ window.__ModuleLoader__.load({
           if (active) setRoster({ ...result, requestedFor: current });
         });
         return () => { active = false; };
-      }, [client, current, roster, preset]);
+      }, [current, roster, preset]);
       const close = React.useCallback(restore => {
         setOpen(false);
         if (restore) button.current?.focus();
