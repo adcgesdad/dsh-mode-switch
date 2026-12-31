@@ -6,25 +6,45 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 
 function mount(list, execute, schedule = setTimeout) {
-  let plugin, render, client;
+  let plugin, render, props;
+  const root = { lang: 'zh' };
   const React = {
     Component: class {},
-    createElement(_type, props) {
-      if (props?.client) client = props.client;
+    useSyncExternalStore: (_, read) => read(),
+    createElement(_type, next) {
+      if (next?.client) props = next;
     },
   };
   vm.runInNewContext(source, {
     setTimeout: schedule, clearTimeout,
-    document: { documentElement: { lang: 'zh' } },
+    document: { documentElement: root },
     window: { __ModuleLoader__: { load: mod => { plugin = mod.factory(() => React); } } },
   });
   plugin.apply({
     remote: { agentPresets: { list }, commands: { execute } },
     slots: { inject: (_, f) => f(), register: (_, view) => { render = view; } },
   });
-  render({ sessionId: 'a' });
-  return { client };
+  const copy = lang => {
+    if (lang) root.lang = lang;
+    render({ sessionId: 'a' });
+    return props.copy;
+  };
+  copy();
+  const { client } = props;
+  // Resolve message keys the way the notice does.
+  const switchMode = async (...args) => {
+    const note = await client.switchMode(...args);
+    return note && { ...note, text: note.text ?? props.copy[note.key] };
+  };
+  return { client: { roster: client.roster, switchMode }, copy };
 }
+
+test('copy follows the document language after loading', () => {
+  const { copy } = mount();
+  assert.equal(copy().names.get('chat'), '聊天');
+  assert.equal(copy('en').title, 'Switch mode');
+  assert.equal(copy('zh-CN').title, '切换模式');
+});
 
 const response = (...ids) => ({ ok: true, value: { presets: ids.map(id => ({ id })) } });
 
@@ -79,6 +99,14 @@ test('only explicit command success is accepted', async () => {
   assert.equal(rejected.text, 'busy');
   assert.equal(rejected.persistent, false);
   assert.equal(await client.switchMode('a', 'ptc'), null);
+});
+
+test('state conflicts stay visible without their marker', async () => {
+  const result = { kind: 'error', text: '[ROLLBACK_FAILED] conflict' };
+  const { client } = mount(null, async () => ({ ok: true, value: { result } }));
+  const note = await client.switchMode('a', 'ptc');
+  assert.equal(note.text, 'conflict');
+  assert.equal(note.persistent, true);
 });
 
 test('transport loss leaves the outcome unconfirmed', async () => {

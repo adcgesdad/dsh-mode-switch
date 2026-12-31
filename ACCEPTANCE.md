@@ -10,7 +10,7 @@
 | 状态一致 | 预期 ID、实际绑定、持久记录、按钮及菜单勾选一致。重启后下一轮继续使用目标模式。 | acceptance.mjs、probe.mjs |
 | 会话连续 | 比较切换前后的完整用户、助手和工具结果事件，包含顺序、身份、正文、附件引用和调用关联。新增回合必须保留原有前缀。工具调用确实成功并回传模型。 | 真实会话 |
 | 执行安全 | 回合中菜单关闭、按钮禁用，直接发命令也被拒绝。重绑时提交的消息在选择事件之后启动，在新模式完成。不同会话互不阻塞。 | 真实双标签页、事件顺序、host.test.js |
-| 失败可控 | 写入失败尝试恢复，不覆盖已提交或外部变更。恢复失败给出持续警告。晚到响应不覆盖新选择，丢失回执不误报成功或自动重试。 | compatibility.test.js、client.test.js、browser-check.mjs |
+| 失败可控 | 写入失败尝试恢复，不覆盖外部变更。恢复失败给出持续警告。晚到响应不覆盖新选择，丢失回执不误报成功或自动重试。 | compatibility.test.js、client.test.js、browser-check.mjs |
 | 可交付 | 旧版建立会话，实际安装候选 ZIP，升级、重启、卸载后均能继续工作，重新安装可切回标准模式。默认模式保持不变。 | DSH CLI、Web、候选包回验 |
 
 任一关键场景失败或未执行，须记录原因并暂停发布。修复后重跑受影响的验证。候选包发生变化必须重新执行真实验收。对模式特有工具或运行策略的检查要与所测 DSH 配置一致，不用工具总数代替身份验证。
@@ -20,7 +20,7 @@
 1. 在仓库根目录使用 Node 24 以上版本运行 `npm run check` 和 `npm test`。GitHub Actions 只运行这两项。
 2. 让 Node 能解析 Playwright。设置 `DSH_EXE` 为 DeepSeek Harness.exe 的绝对路径，`DSH_ASAR` 为它的 resources/app.asar，`BROWSER_PATH` 为 Edge 或 Chromium 的路径。运行 `npm run test:browser`。此层使用 DSH 的 React 模块及模拟服务，验证键盘、布局、失败重试和响应乱序。
 3. 在 Windows DSH 0.4.0-rc.2 桌面版运行 `npm run test:acceptance -- <上一稳定版.zip> <候选.zip>`。仅使用可信 ZIP，根目录为 dsh-mode-switch。脚本用 tar.exe 解压，在独立 DSH_HOME 安装并启动 Web，模型使用本机固定响应端点。
-4. 本机隔离配置中，标准模式可调用 list_agents，创造与标准工具集相同，PTC 仅有 run_code，极简提供 cua_run_code、pwsh、read_image。环境不同须独立核实预期工具集后再验收。
+4. 本机隔离配置中，标准模式可调用 list_agents，创造与标准工具集相同，聊天仅有 web_fetch（本地测试端点不提供 web_search），PTC 仅有 run_code，极简提供 cua_run_code、pwsh、read_image。环境不同须独立核实预期工具集后再验收。
 5. 修改验收逻辑时，在临时副本注入错误匹配、漏写选择、绕过维护、损坏历史、旧列表、误报成功、空白提示、错误工具集及 ZIP 缺件。对照新旧结果，排除无关失败。完整会话快照仅保留在本地 events.jsonl 中，探针不得打包。
 6. 发布同一份通过验收的 ZIP。确认 CI、main 和标签指向同一提交，回下载检查版本、摘要及 Latest 标识。
 

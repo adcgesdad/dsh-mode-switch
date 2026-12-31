@@ -24,12 +24,13 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 
 点击会话头部的模式按钮，选择目标模式。菜单支持 ↑、↓、Home、End、Enter 和 Esc。当前项显示勾选标记。每次打开菜单都会重新读取注册表，读取失败时点击「重新加载」。按钮和菜单优先显示注册名称，其次使用内置译名或模式 ID。
 
-回合开始后，按钮会自动禁用，已打开的菜单会关闭。回合结束后可再次切换。若客户端未提供 `running` 字段，按钮仍可使用，宿主会在执行前独立检查回合状态。
+回合开始后，按钮会自动禁用，已打开的菜单会关闭。回合结束后可再次切换。宿主会在执行前独立确认会话空闲。
 
 | 命令 | 功能 |
 | --- | --- |
 | `/mode` | 查询实际模式和可用列表，提示记录冲突 |
 | `/mode standard`、`/mode std`、`/mode 标准` | 标准 |
+| `/mode chat`、`/mode 聊天` | 聊天 |
 | `/mode ptc` | PTC |
 | `/mode minimal`、`/mode min`、`/mode 极简` | 极简 |
 | `/mode cordis`、`/mode creator`、`/mode 创造` | 创造 |
@@ -38,13 +39,13 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 
 ## 切换与恢复
 
-- `index.js` 按 agent ID 排队处理命令。正在执行回合或无法读取回合状态时，仍可查询，不能重绑。
+- `index.js` 按 agent ID 排队处理命令。会话正在执行回合或其他维护任务时，仍可查询，不能重绑。
 - 通过 `composedPreset()` 读取实际绑定，通过 `presetForSession()` 读取会话记录。两者冲突时拒绝切换。尚未写入选择事件的初始会话可以从已知绑定切换。
-- `recompose()` 后写入 `agent-preset/selected`，再核对实际绑定和记录。若记录未更新、绑定仍是目标且回合空闲，尝试恢复原模式。不会覆盖检测到的外部变更。
+- `recompose()` 后核对实际绑定和记录，再同步写入 `agent-preset/selected`。若写入前失败且绑定仍是目标，尝试恢复原模式。不会覆盖检测到的外部变更。
 - 出现持续的状态异常提示时，先执行 `/mode` 核对实际模式和记录。关闭提示不会修复冲突。
 - `client.js` 通过 `remote.commands.execute` 使用同一个命令。按钮跟随会话投影，不提前假定切换成功。
 
-切换使用 DSH 的 `agent.runMaintenance()`，新消息等待模式重绑、记录和必要的恢复结束后再启动回合。缺少该接口时只允许查询。此机制依赖 DSH 0.4 内部接口，不能恢复其他插件的临时状态。客户端等待响应最多 20 秒，超时不代表宿主已取消操作。请先用 `/mode` 核对状态。
+切换使用 DSH 的 `agent.runMaintenance()`，只在会话空闲时开始，新消息等待模式重绑、记录和必要的恢复结束后再启动回合。此机制依赖 DSH 0.4 内部接口，不能恢复其他插件的临时状态。客户端等待响应最多 20 秒，超时不代表宿主已取消操作。请先用 `/mode` 核对状态。
 
 ## 开发与验证
 

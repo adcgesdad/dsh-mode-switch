@@ -27,8 +27,20 @@ test('encoded menu ID preserves exact case and punctuation', async () => {
 test('chat display name matches the menu without changing its ID', async () => {
   const { presets, run, calls } = fixture();
   presets.list = () => [{ id: 'chat' }];
-  assert.match((await run('CHAT')).text, /Chat/);
+  assert.match((await run('聊天')).text, /已切到聊天模式/);
+  assert.match((await run('CHAT')).text, /已经是聊天模式/);
   assert.deepEqual(calls, ['chat']);
+});
+
+test('registered names appear in switch results and queries', async () => {
+  const { presets, run } = fixture();
+  presets.list = () => [{ id: 'custom', name: ' 自定义 ' }, { id: 'blank', name: ' ' }];
+  assert.match((await run('custom')).text, /已切到自定义模式/);
+  assert.match((await run('custom')).text, /已经是自定义模式/);
+  const { text } = await run('');
+  assert.match(text, /当前模式：自定义/);
+  assert.match(text, /● 自定义  custom/);
+  assert.match(text, /○ blank  blank/);
 });
 
 test('Chinese names, abbreviations and English aliases', async () => {

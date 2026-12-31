@@ -226,6 +226,10 @@ try {
   await until(() => latest().type === 'command/done' && latest().seq > done, 'exact stale selection');
   await check('standard', '标准');
   assert.deepEqual(latest().history, original);
+  await pick('chat', '聊天');
+  await message('after-chat');
+  // web_search stays hidden while the local test route has no search provider.
+  assert.deepEqual(lastRequest.names, ['web_fetch'], 'wrong Chat tools');
   await pick('ptc', 'PTC');
   await message('after-ptc');
   assert.deepEqual(lastRequest.names, ['run_code'], 'wrong PTC tools');
@@ -252,7 +256,7 @@ try {
   await until(() => events().some(e => e.type === 'while-running'), 'command during turn');
   const attempt = events().find(e => e.type === 'while-running');
   assert.equal(attempt.result.kind, 'error');
-  assert.match(attempt.result.text, /TURN_RUNNING/);
+  assert.match(attempt.result.text, /正在执行/);
   assert.equal(attempt.live, 'standard');
   assert.equal(attempt.recorded, 'standard');
   hold.resolve();

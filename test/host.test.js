@@ -38,7 +38,7 @@ test('query, same mode and invalid names never rebind', async () => {
 
 test('active turn blocks writes but allows queries', async () => {
   const { run, agent, calls } = fixture();
-  agent.session.boundary.openTurnStartSeq = 0;
+  agent.busy = true;
   assert.equal((await run('ptc')).kind, 'error');
   assert.equal((await run('')).kind, 'success');
   assert.deepEqual(calls, []);
@@ -46,7 +46,7 @@ test('active turn blocks writes but allows queries', async () => {
 
 test('custom preset and unique prefix work, broken preset excluded', async () => {
   const { presets, run, calls } = fixture();
-  presets.list = () => ({ presets: [{ id: 'custom' }, { id: 'bad', broken: 'failed' }] });
+  presets.list = () => [{ id: 'custom' }, { id: 'bad', broken: 'failed' }];
   assert.equal((await run('bad')).kind, 'error');
   assert.equal((await run('cus')).kind, 'success');
   assert.deepEqual(calls, ['custom']);
