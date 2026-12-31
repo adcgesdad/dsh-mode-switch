@@ -5,68 +5,49 @@ import { fixture } from './fixtures/mock-dsh.js';
 test('competing work taking the maintenance slot prevents rebind', async () => {
   const { run, agent, calls } = fixture();
   agent.runMaintenance = () => { throw Error('active work'); };
-  assert.equal((await run('minimal')).kind, 'error');
+  assert.match((await run('minimal')).text, /正在执行/);
   assert.deepEqual(calls, []);
 });
 
 test('maintenance covers publication, verification and recovery', async () => {
   const { run, agent, presets } = fixture();
-  let held = false;
   const stages = [];
-  agent.runMaintenance = async job => {
-    held = true;
-    try { return await job(new AbortController().signal); }
-    finally { held = false; }
-  };
   const bind = presets.recompose;
   presets.recompose = async (ctx, id) => {
-    stages.push([id, held]);
+    stages.push([id, agent.busy]);
     return bind(ctx, id);
   };
-  agent.session.append = () => { stages.push(['record', held]); throw Error('disk'); };
+  agent.session.append = () => { stages.push(['record', agent.busy]); throw Error('disk'); };
   assert.equal((await run('ptc')).kind, 'error');
   assert.deepEqual(stages, [['ptc', true], ['record', true], ['standard', true]]);
   assert.equal(agent.ctx.live, agent.session.recorded);
-  assert.equal(held, false);
-});
-
-test('unknown or malformed turn state fails closed', async () => {
-  const { run, services, calls } = fixture();
-  for (const boundary of [undefined, null, {}, { openTurnStartSeq: '0' }]) {
-    services.agents.turnBoundaryOf = () => boundary;
-    assert.match((await run('ptc')).text, /无法确认/);
-  }
-  services.agents.turnBoundaryOf = () => { throw Error('unavailable'); };
-  assert.equal((await run('ptc')).kind, 'error');
-  assert.deepEqual(calls, []);
+  assert.equal(agent.busy, false);
 });
 
 test('unrecorded initial preset with a known binding is switchable', async () => {
   const { run, agent } = fixture();
   agent.session.recorded = null;
   assert.equal((await run('ptc')).kind, 'success');
+  assert.equal(agent.session.recorded, 'ptc');
 });
-
-for (const key of ['agents', 'presetForSession', 'composedPreset', 'recompose', 'append', 'runMaintenance']) {
-  test(`missing ${key} blocks writes without disabling queries`, async () => {
-    const { run, agent, services, presets, calls } = fixture();
-    delete services[key];
-    delete presets[key];
-    delete agent.session[key];
-    delete agent[key];
-    assert.equal((await run('')).kind, 'success');
-    assert.equal((await run('ptc')).kind, 'error');
-    assert.deepEqual(calls, []);
-  });
-}
 
 test('unknown live mode and conflicting records block writes', async () => {
   const { run, agent, calls } = fixture();
-  for (const live of [undefined, 'minimal']) {
-    agent.ctx.live = live;
-    assert.equal((await run('standard')).kind, 'error');
-  }
+  agent.ctx.live = undefined;
+  assert.match((await run('')).text, /记录模式（实际未知）：标准/);
+  assert.equal((await run('standard')).kind, 'error');
+  agent.ctx.live = 'minimal';
+  assert.match((await run('')).text, /不一致/);
+  assert.match((await run('standard')).text, /^\[ROLLBACK_FAILED\] /);
   assert.deepEqual(calls, []);
+});
+
+test('rejected rebind leaves the session untouched', async () => {
+  const { run, presets, agent } = fixture();
+  presets.recompose = async () => { throw Error('invalid'); };
+  assert.equal((await run('ptc')).text, '切换失败：invalid');
+  assert.equal(agent.ctx.live, 'standard');
+  assert.deepEqual(agent.session.events, []);
 });
 
 test('failed rebind after mutation is recovered and queue still works', async () => {
@@ -82,19 +63,24 @@ test('failed rebind after mutation is recovered and queue still works', async ()
   assert.equal((await run('minimal')).kind, 'success');
 });
 
+test('cancellation during rebind restores the binding without recording', async () => {
+  const { run, presets, agent, calls } = fixture();
+  const original = presets.recompose;
+  presets.recompose = async (ctx, id) => {
+    agent.controller.abort();
+    return original(ctx, id);
+  };
+  assert.match((await run('ptc')).text, /已恢复/);
+  assert.deepEqual(calls, ['ptc', 'standard']);
+  assert.deepEqual(agent.session.events, []);
+});
+
 test('rejected append restores binding without adding events', async () => {
   const { run, agent, calls } = fixture();
-  agent.session.append = async () => { throw Error('write'); };
+  agent.session.append = () => { throw Error('write'); };
   assert.match((await run('ptc')).text, /已恢复/);
   assert.deepEqual(calls, ['ptc', 'standard']);
   assert.equal(agent.session.events.length, 0);
-});
-
-test('throw after committed append never rolls back', async () => {
-  const { run, agent, calls } = fixture();
-  agent.session.append = () => { agent.session.recorded = 'ptc'; throw Error('observer'); };
-  assert.equal((await run('ptc')).kind, 'success');
-  assert.deepEqual(calls, ['ptc']);
 });
 
 test('rollback failure reported explicitly', async () => {
@@ -105,33 +91,33 @@ test('rollback failure reported explicitly', async () => {
     if (id === 'standard') throw Error('restore');
     return original(ctx, id);
   };
-  assert.match((await run('ptc')).text, /ROLLBACK_FAILED/);
-  assert.equal((await run('standard')).kind, 'error');
+  assert.match((await run('ptc')).text, /^\[ROLLBACK_FAILED\] .*恢复失败：restore/);
+  assert.match((await run('standard')).text, /^\[ROLLBACK_FAILED\] /);
 });
 
-test('no rollback during a new turn or over an external binding', async () => {
-  for (const mode of ['turn', 'external']) {
-    const { run, agent, calls } = fixture();
-    agent.session.append = () => {
-      if (mode === 'turn') agent.session.boundary.openTurnStartSeq = 2;
-      else agent.ctx.live = 'other';
-      throw Error('write');
+test('external changes during rebind are never overwritten', async () => {
+  for (const change of [
+    agent => { agent.ctx.live = 'other'; },
+    agent => { agent.session.recorded = 'other'; },
+  ]) {
+    const { run, presets, agent, calls } = fixture();
+    presets.recompose = async (ctx, id) => {
+      calls.push(id);
+      ctx.live = id;
+      change(agent);
     };
-    assert.match((await run('ptc')).text, /状态异常/);
+    assert.match((await run('ptc')).text, /^\[ROLLBACK_FAILED\] /);
     assert.deepEqual(calls, ['ptc']);
+    assert.deepEqual(agent.session.events, []);
   }
 });
 
-test('unavailable registry does not poison subsequent requests', async () => {
-  const { services, presets, run } = fixture();
-  delete services.agentPresets;
-  assert.match((await run('ptc')).text, /REGISTRY_UNAVAILABLE/);
-  services.agentPresets = presets;
-  assert.equal((await run('ptc')).kind, 'success');
-});
-
-test('a session read failure is not misreported as a registry outage', async () => {
+test('unexpected failures become error results and do not block later requests', async () => {
   const { presets, run } = fixture();
+  const read = presets.composedPreset;
   presets.composedPreset = () => { throw Error('session closed'); };
-  assert.match((await run('')).text, /COMMAND_FAILED/);
+  assert.match((await run('')).text, /模式命令失败：session closed/);
+  assert.match((await run('ptc')).text, /模式命令失败：session closed/);
+  presets.composedPreset = read;
+  assert.equal((await run('ptc')).kind, 'success');
 });

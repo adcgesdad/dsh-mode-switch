@@ -252,7 +252,7 @@ try {
   await until(() => events().some(e => e.type === 'while-running'), 'command during turn');
   const attempt = events().find(e => e.type === 'while-running');
   assert.equal(attempt.result.kind, 'error');
-  assert.match(attempt.result.text, /TURN_RUNNING/);
+  assert.match(attempt.result.text, /正在执行/);
   assert.equal(attempt.live, 'standard');
   assert.equal(attempt.recorded, 'standard');
   hold.resolve();

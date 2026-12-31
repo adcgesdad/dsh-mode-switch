@@ -2,10 +2,17 @@ import { apply } from '../../index.js';
 
 export function fixture() {
   const makeAgent = id => ({
-    id, ctx: { live: 'standard' },
-    runMaintenance: job => job(new AbortController().signal),
+    id, ctx: { live: 'standard' }, busy: false, controller: new AbortController(),
+    runMaintenance(job) {
+      if (this.busy) throw Error(`agent "${id}" already has active work`);
+      this.busy = true;
+      return (async () => {
+        try { return await job(this.controller.signal); }
+        finally { this.busy = false; }
+      })();
+    },
     session: {
-      recorded: 'standard', boundary: { openTurnStartSeq: null }, events: [],
+      recorded: 'standard', events: [],
       append(type, data) {
         this.events.push({ type, data });
         this.recorded = data.agentPreset;
@@ -15,7 +22,7 @@ export function fixture() {
   const agent = makeAgent('a');
   const calls = [];
   const presets = {
-    list: () => ['standard', 'minimal', 'ptc', 'cordis'].map(id => ({ id })),
+    list: async () => ['standard', 'minimal', 'ptc', 'cordis'].map(id => ({ id })),
     composedPreset: ctx => ctx.live,
     presetForSession: session => session.recorded,
     async recompose(ctx, id) {
@@ -24,13 +31,11 @@ export function fixture() {
       return { id };
     },
   };
-  const services = { agentPresets: presets, agents: { turnBoundaryOf: s => s.boundary } };
   let handler;
   apply({
-    get: name => services[name],
-    effect: run => run(),
+    agentPresets: presets,
     commands: { register(command) { handler = command.handler; } },
   });
   const run = (rawInput, target = agent) => handler({ agent: target, rawInput });
-  return { run, agent, presets, calls, services, makeAgent };
+  return { run, agent, presets, calls, makeAgent };
 }

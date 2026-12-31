@@ -191,13 +191,13 @@ try {
   await options.getByText('极简').click();
   await trigger.getByText('极简').waitFor();
   assert.equal(await page.evaluate(() => window.reads), readsBefore, 'known selection caused a redundant lookup');
-  host.agent.session.boundary.openTurnStartSeq = 1;
+  host.agent.busy = true;
   await trigger.click();
   await options.getByText('PTC').click();
   const alert = page.getByRole('alert');
-  assert.match(await alert.innerText(), /^当前回合/);
+  assert.match(await alert.innerText(), /^当前会话正在执行/);
   await alert.waitFor({ state: 'hidden', timeout: 6000 });
-  host.agent.session.boundary.openTurnStartSeq = null;
+  host.agent.busy = false;
   host.agent.ctx.live = 'standard';
   await trigger.click();
   await options.getByText('PTC').click();
