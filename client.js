@@ -5,23 +5,28 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const { createPortal } = require('react-dom');
     const h = React.createElement;
-    const zh = (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh');
-    const copy = zh ? {
+    const zh = {
+      names: new Map([['standard', '标准'], ['chat', '聊天'], ['ptc', 'PTC'], ['minimal', '极简'], ['cordis', '创造']]),
       mode: '模式', title: '切换模式', busy: '切换中…', empty: '暂无可用模式',
       failed: '未收到有效的切换结果', close: '关闭', loading: '加载中…', offline: '无法刷新模式列表',
       uncertain: '未确认切换结果，请在连接恢复后用 /mode 核对当前模式。',
       running: '当前回合正在执行，结束后可切换模式', retry: '重新加载',
-    } : {
+    };
+    const en = {
+      names: new Map([['standard', 'Standard'], ['chat', 'Chat'], ['ptc', 'PTC'], ['minimal', 'Minimal'], ['cordis', 'Creator']]),
       mode: 'Mode', title: 'Switch mode', busy: 'Switching…', empty: 'No modes available',
       failed: 'Invalid switch response', close: 'Dismiss', loading: 'Loading…', offline: 'Could not refresh modes',
       uncertain: 'Switch unconfirmed. Check /mode after reconnecting.',
       running: 'Wait for the current turn to finish before switching', retry: 'Retry',
     };
-    const names = new Map([
-      ['standard', zh ? '标准' : 'Standard'], ['chat', 'Chat'], ['ptc', 'PTC'],
-      ['minimal', zh ? '极简' : 'Minimal'], ['cordis', zh ? '创造' : 'Creator'],
-    ]);
-    const label = ({ id, name }) => (typeof name === 'string' && name.trim()) || names.get(id) || id;
+    // DSH mirrors its active locale onto <html lang>.
+    const copy = () => (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh') ? zh : en;
+    const label = ({ id, name }) => (typeof name === 'string' && name.trim()) || copy().names.get(id) || id;
+    function watchLanguage(notify) {
+      const observer = new MutationObserver(notify);
+      observer.observe(document.documentElement, { attributeFilter: ['lang'] });
+      return () => observer.disconnect();
+    }
 
     // End the UI wait only. A lost reply does not imply the host cancelled the command.
     async function waitForReply(request, fallback) {
@@ -38,8 +43,8 @@ window.__ModuleLoader__.load({
     }
 
     function createClient(remote) {
-      const offline = { error: copy.offline };
-      const uncertain = { text: copy.uncertain, persistent: true };
+      const offline = { error: true };
+      const uncertain = { key: 'uncertain', persistent: true };
       return {
         roster() {
           return waitForReply(async () => {
@@ -50,7 +55,7 @@ window.__ModuleLoader__.load({
           }, offline);
         },
         async switchMode(sessionId, id) {
-          if (!sessionId) return { text: copy.failed };
+          if (!sessionId) return { key: 'failed' };
           return waitForReply(async () => {
             const reply = await remote.commands.execute(sessionId, '/mode --id=' + encodeURIComponent(id), []);
             if (reply?.ok !== true) return uncertain;
@@ -58,7 +63,7 @@ window.__ModuleLoader__.load({
             if (result?.kind === 'success') return null;
             if (result?.kind !== 'error' || typeof result.text !== 'string' || !result.text) return uncertain;
             return {
-              text: result.text.replace(/^\[[A-Z_]+\] /, ''),
+              text: result.text.replace(/^\[ROLLBACK_FAILED\] /, ''),
               persistent: result.text.startsWith('[ROLLBACK_FAILED]'),
             };
           }, uncertain);
@@ -69,24 +74,24 @@ window.__ModuleLoader__.load({
     const css = `
       .dms-trigger,.dms-item,.dms-dismiss {
         display:flex; align-items:center; gap:6px; padding:0 8px; border:0; border-radius:6px;
-        color:var(--dsh-color-text,CanvasText); background:transparent; font:inherit; font-size:13px;
+        color:var(--dsw-alias-label-primary,CanvasText); background:transparent; font:inherit; font-size:13px;
         cursor:pointer; white-space:nowrap;
       }
       .dms-trigger { min-height:28px; max-width:180px; font-weight:500 }
       .dms-trigger span,.dms-item span { overflow:hidden; text-overflow:ellipsis }
       .dms-trigger:hover,.dms-item:hover,.dms-item:focus-visible,.dms-dismiss:hover {
-        background:var(--dsh-color-surface-hover,rgba(128,128,128,.18));
+        background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.18));
       }
       .dms-trigger:disabled { opacity:.65; cursor:not-allowed }
       .dms-panel {
         position:fixed; z-index:10000; box-sizing:border-box; border-radius:8px; padding:4px;
-        border:1px solid var(--dsh-color-border,GrayText); box-shadow:0 8px 24px #0003;
-        background:linear-gradient(var(--dsh-color-surface,transparent),var(--dsh-color-surface,transparent)),Canvas;
-        color:var(--dsh-color-text,CanvasText); font:13px/1.5 system-ui,sans-serif;
+        border:1px solid var(--dsw-alias-border-l2,GrayText); box-shadow:0 8px 24px #0003;
+        background:var(--dsw-alias-bg-layer-3,Canvas);
+        color:var(--dsw-alias-label-primary,CanvasText); font:13px/1.5 var(--dsw-font-family,system-ui),sans-serif;
         max-width:calc(100vw - 16px); overflow:auto; overscroll-behavior:contain;
       }
       .dms-menu { min-width:min(132px,100vw - 16px); max-height:min(360px,70vh) }
-      .dms-caption { padding:5px 9px; font-size:12px; color:var(--dsh-color-text-secondary,inherit) }
+      .dms-caption { padding:5px 9px; font-size:12px; color:var(--dsw-alias-label-tertiary,inherit) }
       .dms-item { width:100%; min-height:32px; text-align:left }
       .dms-item::before { content:'✓'; visibility:hidden }
       .dms-item[aria-checked=true] { font-weight:600 }
@@ -112,7 +117,7 @@ window.__ModuleLoader__.load({
           setBusy(false);
         }
       }
-      return { busy, execute, note: note?.text, dismiss: () => setNote(null) };
+      return { busy, execute, note: note?.text ?? (note && copy()[note.key]), dismiss: () => setNote(null) };
     }
 
     function useMenuPosition(button, menu, roster) {
@@ -133,7 +138,7 @@ window.__ModuleLoader__.load({
       }, [button, menu, roster]);
     }
 
-    function ModeMenu({ button, roster, current, close, pick, reload }) {
+    function ModeMenu({ copy, button, roster, current, close, pick, reload }) {
       const menu = React.useRef(null);
       useMenuPosition(button, menu, roster);
       React.useEffect(() => {
@@ -141,7 +146,8 @@ window.__ModuleLoader__.load({
           if (!button.current?.contains(event.target) && !menu.current?.contains(event.target)) close(false);
         }
         function move(event) {
-          if (event.target === window || !menu.current?.contains(event.target)) close(false);
+          // Only a resize or a scroll that carries the trigger detaches the menu.
+          if (event.target === window || event.target.contains?.(button.current)) close(false);
         }
         const controller = new AbortController();
         const { signal } = controller;
@@ -168,7 +174,7 @@ window.__ModuleLoader__.load({
         'aria-label': copy.title, onKeyDown: navigate,
       },
       roster?.error && h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
-        onClick: reload }, roster.error + ' · ' + copy.retry),
+        onClick: reload }, copy.offline + ' · ' + copy.retry),
       !roster?.error && !roster?.items.length && h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading),
       roster?.items?.map(option => h('button', {
         key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
@@ -177,7 +183,7 @@ window.__ModuleLoader__.load({
       }, h('span', null, label(option))))), document.body);
     }
 
-    function Chip({ client, sessionId, current, running }) {
+    function Chip({ copy, client, sessionId, current, running }) {
       const [open, setOpen] = React.useState(false);
       const button = React.useRef(null);
       const [roster, setRoster] = React.useState(null);
@@ -224,7 +230,7 @@ window.__ModuleLoader__.load({
           },
         }, h('span', null, switching.busy ? copy.busy : shown),
         h('small', { 'aria-hidden': true }, expanded ? '▴' : '▾')),
-        expanded && h(ModeMenu, { button, roster: roster?.loading ? null : roster, current, close, pick, reload }),
+        expanded && h(ModeMenu, { copy, button, roster: roster?.loading ? null : roster, current, close, pick, reload }),
         switching.note && createPortal(h('div', { className: 'dms-panel dms-notice', role: 'alert' },
           switching.note,
           h('button', { className: 'dms-dismiss', type: 'button', 'aria-label': copy.close,
@@ -247,7 +253,7 @@ window.__ModuleLoader__.load({
       render() {
         return this.state.error === null ? this.props.children :
           h('button', { type: 'button', title: this.state.error,
-            onClick: () => this.setState({ error: null }) }, copy.mode + ' ×');
+            onClick: () => this.setState({ error: null }) }, copy().mode + ' ×');
       }
     }
 
@@ -259,7 +265,8 @@ window.__ModuleLoader__.load({
         function ModeChip(props) {
           // Remount on session change so old promises cannot affect the new chip.
           const View = typeof props.useSessions === 'function' ? SessionChip : Chip;
-          return h(ErrorBoundary, { key: props.sessionId }, h(View, { ...props, client }));
+          const text = React.useSyncExternalStore(watchLanguage, copy);
+          return h(ErrorBoundary, { key: props.sessionId }, h(View, { ...props, client, copy: text }));
         }
         ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id: 'mode-switch', order: 2 }, ModeChip));
       },

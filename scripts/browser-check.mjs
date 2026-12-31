@@ -41,9 +41,10 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.setContent(`<html lang="zh"><style>
-    body { margin:0; --dsh-color-surface:rgba(120,120,120,.1) }
+    body { margin:0 }
+    aside { height:40px; overflow:auto } aside div { height:400px }
     header { height:30px; overflow:hidden; transform:translateX(0); position:fixed; right:0; bottom:0 }
-  </style><header></header></html>`);
+  </style><aside><div></div></aside><header></header></html>`);
   await page.evaluate(() => {
     const modules = {};
     window.__ModuleLoader__ = {
@@ -144,13 +145,18 @@ try {
   await trigger.getByText('标准').waitFor();
   console.log('live disable, menu dismissal, retry and custom labels passed');
   for (const theme of ['light', 'dark']) {
-    await page.evaluate(value => { document.documentElement.style.colorScheme = value; }, theme);
+    const surface = theme === 'dark' ? 'rgb(53, 54, 56)' : 'rgb(255, 255, 255)';
+    await page.evaluate(([value, color]) => {
+      document.documentElement.style.colorScheme = value;
+      document.body.style.setProperty('--dsw-alias-bg-layer-3', color);
+    }, [theme, surface]);
     await trigger.click();
     await options.first().waitFor();
     assert.equal(await options.getByText('自定义模式').count(), 0);
     const box = await menu.boundingBox();
     assert.ok(box.x >= 7 && box.x + box.width <= 313 && box.y >= 7 && box.y + box.height <= 450);
     assert.equal(await menu.evaluate(el => el.parentNode === document.body), true);
+    assert.equal(await menu.evaluate(el => getComputedStyle(el).backgroundColor), surface);
     await page.keyboard.press('End');
     await page.waitForFunction(() => document.querySelector('.dms-menu')?.scrollTop > 0);
     await page.keyboard.press('Escape');
@@ -158,6 +164,25 @@ try {
     assert.ok(await trigger.evaluate(el => document.activeElement === el));
     console.log(theme, 'portal, bounds, scroll, Escape and focus passed');
   }
+  await page.evaluate(() => { document.documentElement.lang = 'en'; });
+  await trigger.getByText('Standard', { exact: true }).waitFor();
+  await page.evaluate(() => { document.documentElement.lang = 'zh-CN'; });
+  await trigger.getByText('标准', { exact: true }).waitFor();
+  await trigger.click();
+  await options.first().waitFor();
+  await page.evaluate(() => new Promise(resolve => {
+    const aside = document.querySelector('aside');
+    aside.addEventListener('scroll', () => requestAnimationFrame(resolve), { once: true });
+    aside.scrollTop = 100;
+  }));
+  assert.equal(await menu.count(), 1, 'unrelated scrolling closed the menu');
+  await page.evaluate(() => document.querySelector('header').dispatchEvent(new Event('scroll')));
+  await menu.waitFor({ state: 'hidden' });
+  await trigger.click();
+  await options.first().waitFor();
+  await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
+  await menu.waitFor({ state: 'hidden' });
+  console.log('live language and scroll dismissal passed');
   await trigger.click();
   await options.first().waitFor();
   await page.keyboard.press('ArrowDown');
