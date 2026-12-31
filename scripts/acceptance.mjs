@@ -226,6 +226,10 @@ try {
   await until(() => latest().type === 'command/done' && latest().seq > done, 'exact stale selection');
   await check('standard', '标准');
   assert.deepEqual(latest().history, original);
+  await pick('chat', '聊天');
+  await message('after-chat');
+  // web_search stays hidden while the local test route has no search provider.
+  assert.deepEqual(lastRequest.names, ['web_fetch'], 'wrong Chat tools');
   await pick('ptc', 'PTC');
   await message('after-ptc');
   assert.deepEqual(lastRequest.names, ['run_code'], 'wrong PTC tools');
