@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
       running: 'Wait for the current turn to finish before switching', retry: 'Retry',
     };
     // DSH mirrors its active locale onto <html lang>.
-    const copy = () => (document.documentElement.lang || navigator.language || '').toLowerCase().startsWith('zh') ? zh : en;
+    const copy = () => document.documentElement.lang.toLowerCase().startsWith('zh') ? zh : en;
     const label = ({ id, name }, text) => (typeof name === 'string' && name.trim()) || text.names.get(id) || id;
     function watchLanguage(notify) {
       const observer = new MutationObserver(notify);
@@ -181,7 +181,9 @@ window.__ModuleLoader__.load({
       }, h('span', null, label(option, copy))))), document.body);
     }
 
-    function Chip({ copy, client, sessionId, current, running }) {
+    function Chip({ copy, client, sessionId, useSessions }) {
+      const current = useSessions(state => state.byId[sessionId]?.projectionValues?.agentPreset ?? null);
+      const running = useSessions(state => state.byId[sessionId]?.running === true);
       const [open, setOpen] = React.useState(false);
       const button = React.useRef(null);
       const [roster, setRoster] = React.useState(null);
@@ -236,13 +238,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function SessionChip(props) {
-      const current = props.useSessions(state =>
-        state?.byId?.[props.sessionId]?.projectionValues?.agentPreset);
-      const running = props.useSessions(state => state?.byId?.[props.sessionId]?.running === true);
-      return h(Chip, { ...props, current: typeof current === 'string' ? current : null, running });
-    }
-
     class ErrorBoundary extends React.Component {
       state = { error: null };
       static getDerivedStateFromError(error) {
@@ -262,9 +257,8 @@ window.__ModuleLoader__.load({
         const slot = 'conversation.session.header.utilities';
         function ModeChip(props) {
           // Remount on session change so old promises cannot affect the new chip.
-          const View = typeof props.useSessions === 'function' ? SessionChip : Chip;
           const text = React.useSyncExternalStore(watchLanguage, copy);
-          return h(ErrorBoundary, { key: props.sessionId }, h(View, { ...props, client, copy: text }));
+          return h(ErrorBoundary, { key: props.sessionId }, h(Chip, { ...props, client, copy: text }));
         }
         ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, id: 'mode-switch', order: 2 }, ModeChip));
       },
