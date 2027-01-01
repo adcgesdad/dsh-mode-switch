@@ -30,13 +30,7 @@ function mount(list, execute, schedule = setTimeout) {
     return props.copy;
   };
   copy();
-  const { client } = props;
-  // Resolve message keys the way the notice does.
-  const switchMode = async (...args) => {
-    const note = await client.switchMode(...args);
-    return note && { ...note, text: note.text ?? props.copy[note.key] };
-  };
-  return { client: { roster: client.roster, switchMode }, copy };
+  return { client: props.client, copy };
 }
 
 test('copy follows the document language after loading', () => {
@@ -110,10 +104,10 @@ test('state conflicts stay visible without their marker', async () => {
 });
 
 test('transport loss leaves the outcome unconfirmed', async () => {
-  const { client } = mount(null, async () => { throw Error('offline'); });
+  const { client, copy } = mount(null, async () => { throw Error('offline'); });
   const note = await client.switchMode('a', 'ptc');
   assert.equal(note.persistent, true);
-  assert.match(note.text, /\/mode/);
+  assert.match(copy()[note.key], /\/mode/);
 });
 
 test('late success cannot turn a timeout into a retry or a success notification', async () => {
