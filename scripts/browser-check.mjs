@@ -97,6 +97,10 @@ try {
   const trigger = page.locator('.dms-trigger');
   const menu = page.getByRole('menu');
   const options = page.getByRole('menuitemradio');
+  async function openMenu(target = options.first()) {
+    await trigger.click();
+    await target.waitFor();
+  }
   await page.waitForFunction(() => window.reads > 0);
   await page.evaluate(() => {
     window.original = window.roster;
@@ -117,8 +121,7 @@ try {
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.roster = window.original; });
   console.log('stale response ignored and loading menu hides old options');
-  await trigger.click();
-  await options.first().waitFor();
+  await openMenu();
   await page.evaluate(() => window.show('a', 'standard', true));
   await menu.waitFor({ state: 'hidden' });
   assert.ok(await trigger.isDisabled());
@@ -127,9 +130,8 @@ try {
   await page.waitForFunction(() => !document.querySelector('.dms-trigger').disabled);
   assert.equal(await menu.count(), 0);
   await page.evaluate(() => { window.roster = null; });
-  await trigger.click();
   const retry = page.getByRole('menuitem', { name: /重新加载/ });
-  await retry.waitFor();
+  await openMenu(retry);
   assert.equal(await options.count(), 0);
   await page.evaluate(() => { window.roster = [{ id: 'custom', name: '自定义模式' }]; });
   await retry.click();
@@ -137,8 +139,7 @@ try {
   await page.keyboard.press('Escape');
   await page.evaluate(() => window.show('a', 'custom'));
   await trigger.getByText('自定义模式').waitFor();
-  await trigger.click();
-  await options.getByText('自定义模式').waitFor();
+  await openMenu(options.getByText('自定义模式'));
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.roster = window.original; window.show('a', 'standard'); });
   await trigger.getByText('标准').waitFor();
@@ -149,8 +150,7 @@ try {
       document.documentElement.style.colorScheme = value;
       document.body.style.setProperty('--dsw-alias-bg-layer-3', color);
     }, [theme, surface]);
-    await trigger.click();
-    await options.first().waitFor();
+    await openMenu();
     assert.equal(await options.getByText('自定义模式').count(), 0);
     const box = await menu.boundingBox();
     assert.ok(box.x >= 7 && box.x + box.width <= 313 && box.y >= 7 && box.y + box.height <= 450);
@@ -167,8 +167,7 @@ try {
   await trigger.getByText('Standard', { exact: true }).waitFor();
   await page.evaluate(() => { document.documentElement.lang = 'zh-CN'; });
   await trigger.getByText('标准', { exact: true }).waitFor();
-  await trigger.click();
-  await options.first().waitFor();
+  await openMenu();
   await page.evaluate(() => new Promise(resolve => {
     const aside = document.querySelector('aside');
     aside.addEventListener('scroll', () => requestAnimationFrame(resolve), { once: true });
@@ -177,13 +176,11 @@ try {
   assert.equal(await menu.count(), 1, 'unrelated scrolling closed the menu');
   await page.evaluate(() => document.querySelector('header').dispatchEvent(new Event('scroll')));
   await menu.waitFor({ state: 'hidden' });
-  await trigger.click();
-  await options.first().waitFor();
+  await openMenu();
   await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
   await menu.waitFor({ state: 'hidden' });
   console.log('live language and scroll dismissal passed');
-  await trigger.click();
-  await options.first().waitFor();
+  await openMenu();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.dms-trigger').disabled);
@@ -191,8 +188,7 @@ try {
   await page.evaluate(() => window.show('b', 'minimal'));
   await page.getByText('极简').waitFor();
   await page.evaluate(() => window.finish());
-  await trigger.click();
-  await options.first().waitFor();
+  await openMenu();
   assert.equal(await page.getByRole('alert').count(), 0);
   await page.mouse.click(1, 1);
   await menu.waitFor({ state: 'hidden' });
@@ -200,8 +196,7 @@ try {
   await trigger.getByText('标准').waitFor();
   // Simulate removal between opening and clicking, with a tempting prefix match.
   const list = host.presets.list;
-  await trigger.click();
-  await options.getByText('极简').waitFor();
+  await openMenu(options.getByText('极简'));
   host.presets.list = () => [{ id: 'standard' }, { id: 'minimal-plus' }];
   await options.getByText('极简').click();
   await page.getByRole('alert').waitFor();
@@ -209,8 +204,7 @@ try {
   assert.ok(!host.agent.session.events.some(e => e.type === 'agent-preset/selected'));
   await page.getByRole('alert').getByRole('button').click();
   host.presets.list = list;
-  await trigger.click();
-  await options.getByText('极简').waitFor();
+  await openMenu(options.getByText('极简'));
   const readsBefore = await page.evaluate(() => window.reads);
   await options.getByText('极简').click();
   await trigger.getByText('极简').waitFor();

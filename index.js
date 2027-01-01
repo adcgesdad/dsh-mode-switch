@@ -62,10 +62,8 @@ async function performSwitch(presets, agent, id, name, signal) {
 
 function candidates(input, roster) {
   // A stale menu selection must never fall back to a name, alias or prefix.
-  if (input.startsWith('--id=')) {
-    const encoded = input.slice(5);
-    return roster.filter(p => encodeURIComponent(p.id) === encoded);
-  }
+  if (input.startsWith('--id='))
+    return roster.filter(p => '--id=' + encodeURIComponent(p.id) === input);
   const key = normalize(input);
   for (const matches of [
     p => p.id === input,
