@@ -6,19 +6,13 @@
 
 需要 DSH `>=0.4.0-rc.1`。插件为纯 JavaScript，无构建步骤或额外运行时依赖。
 
-安装当前检出的版本时，在 DSH 插件管理器中选择包含 `package.json` 的本地目录，或使用以下命令并替换路径。
-
-```text
-plugin_manager action=install_bundle target=<本地仓库绝对路径>
-```
-
 安装 GitHub 默认分支的版本：
 
 ```text
 plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 ```
 
-需要锁定版本时，追加 `#<已推送的完整提交 SHA>`。默认分支可能与本地开发分支不同。安装后重启 DSH，以便加载客户端模块。
+需要锁定版本时，追加 `#<已推送的完整提交 SHA>`。安装后重启 DSH，以便加载客户端模块。
 
 ## 使用
 
@@ -53,7 +47,7 @@ plugin_manager action=install_bundle target=github:adcgesdad/dsh-mode-switch
 
 ## English
 
-Switch a running DSH session's agent preset from the header or with `/mode <id>`. History is preserved. Install from a local checkout or the GitHub default branch and restart DSH. See [CHANGELOG.md](CHANGELOG.md) for changes.
+Switch a running DSH session's agent preset from the header or with `/mode <id>`. History is preserved. Install from the GitHub default branch and restart DSH. See [CHANGELOG.md](CHANGELOG.md) for changes.
 
 ## License
 
