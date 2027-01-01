@@ -1,4 +1,3 @@
-/** DSH host. Relies on the DSH 0.4 preset registry, maintenance and synchronous append contracts. */
 export const inject = ['commands', 'agentPresets'];
 
 const success = text => ({ kind: 'success', text });
@@ -15,7 +14,7 @@ const names = new Map([
 const label = ({ id, name }) => name?.trim() || names.get(id)?.[0] || id;
 const normalize = value => value.trim().toLowerCase();
 
-// DSH preserves only kind/text. The client keeps this marked warning on screen.
+// DSH preserves only kind/text, so mark persistent errors in-band.
 function abnormal(state, reason) {
   const details = state ? `实际：${state.live ?? '未知'}，记录：${state.recorded ?? '无'}。` : '';
   return failure(`[ROLLBACK_FAILED] 模式状态异常。${details}${reason} 请重新检查当前会话。`);
@@ -61,7 +60,7 @@ async function performSwitch(presets, agent, id, name, signal) {
 }
 
 function candidates(input, roster) {
-  // A stale menu selection must never fall back to a name, alias or prefix.
+  // Stale menu IDs must never fall back to fuzzy matching.
   if (input.startsWith('--id='))
     return roster.filter(p => '--id=' + encodeURIComponent(p.id) === input);
   const key = normalize(input);
@@ -104,7 +103,7 @@ async function switchNow(presets, agent, wanted) {
 }
 
 export function apply(ctx) {
-  // Match DSH's own agent.id key. A rejected request must not poison the chain.
+  // Queue by DSH agent ID and recover from rejected requests.
   const queues = new Map();
   ctx.commands.register({
     name: 'mode',

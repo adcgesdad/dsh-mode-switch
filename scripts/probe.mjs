@@ -1,4 +1,4 @@
-// Test-only observer. Loaded by the isolated Web profile, never included in the ZIP.
+// Test-only observer. Exclude from release ZIPs.
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';

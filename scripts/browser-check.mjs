@@ -1,4 +1,3 @@
-/** Optional integration check with the installed DSH React bundles and a stub remote. */
 import { openSync, readSync, closeSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
@@ -194,7 +193,6 @@ try {
   await menu.waitFor({ state: 'hidden' });
   await page.evaluate(() => window.show('c', 'standard'));
   await trigger.getByText('标准').waitFor();
-  // Simulate removal between opening and clicking, with a tempting prefix match.
   const list = host.presets.list;
   await openMenu(options.getByText('极简'));
   host.presets.list = () => [{ id: 'standard' }, { id: 'minimal-plus' }];

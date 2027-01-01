@@ -1,4 +1,3 @@
-/** DSH web module. All writes go through the same /mode command as typed input. */
 window.__ModuleLoader__.load({
   id: 'dsh-mode-switch',
   factory(require) {
@@ -28,7 +27,7 @@ window.__ModuleLoader__.load({
       return () => observer.disconnect();
     }
 
-    // End the UI wait only. A lost reply does not imply the host cancelled the command.
+    // UI timeout does not cancel the host command.
     async function waitForReply(request, fallback) {
       const { promise, resolve } = Promise.withResolvers();
       const timer = setTimeout(() => resolve(fallback), 20000);
@@ -143,7 +142,6 @@ window.__ModuleLoader__.load({
           if (!button.current?.contains(event.target) && !menu.current?.contains(event.target)) close(false);
         }
         function move(event) {
-          // Only a resize or a scroll that carries the trigger detaches the menu.
           if (event.target === window || event.target.contains?.(button.current)) close(false);
         }
         const controller = new AbortController();
@@ -193,7 +191,7 @@ window.__ModuleLoader__.load({
       const expanded = open && !disabled;
       React.useEffect(() => { if (running) setOpen(false); }, [running]);
       React.useEffect(() => {
-        // A menu pick already has a label. Look up unseen external selections only once.
+        // Fetch missing labels once per selection.
         const needsLabel = current && !preset && roster?.requestedFor !== current;
         if (!roster?.loading && !needsLabel) return;
         let active = true;
@@ -255,7 +253,7 @@ window.__ModuleLoader__.load({
         const client = createClient(ctx.remote);
         const slot = 'conversation.session.header.utilities';
         function ModeChip(props) {
-          // Remount on session change so old promises cannot affect the new chip.
+          // Remount to isolate pending requests by session.
           const text = React.useSyncExternalStore(watchLanguage, copy);
           return h(ErrorBoundary, { key: props.sessionId }, h(Chip, { ...props, client, copy: text }));
         }
