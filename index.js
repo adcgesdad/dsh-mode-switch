@@ -103,7 +103,6 @@ async function switchNow(presets, agent, wanted) {
 }
 
 export function apply(ctx) {
-  // Queue by DSH agent ID and recover from rejected requests.
   const queues = new Map();
   ctx.commands.register({
     name: 'mode',
