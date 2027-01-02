@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './mock-dsh.js';
 
-// Mode matching and aliases
 test('removed menu IDs cannot resolve by prefix, alias, name or case', async () => {
   const { presets, run, calls, agent } = fixture();
   presets.list = () => [{ id: 'minimal-plus' }, { id: 'other', name: 'custom' },
@@ -69,7 +68,6 @@ test('ambiguous prefix lists candidates without switching', async () => {
   assert.deepEqual(calls, []);
 });
 
-// Queries, switching and request queues
 test('a rejected lookup does not poison a queued switch', async () => {
   const { run, presets, calls } = fixture();
   const list = presets.list;
@@ -134,7 +132,6 @@ test('same agent queues, different agents proceed independently', async () => {
   assert.deepEqual(calls, ['cordis', 'ptc', 'minimal']);
 });
 
-// Maintenance, conflicts and rollback
 test('competing work taking the maintenance slot prevents rebind', async () => {
   const { run, agent, calls } = fixture();
   agent.runMaintenance = () => { throw Error('active work'); };

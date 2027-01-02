@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
             return { items: presets.filter(p => typeof p?.id === 'string' && p.id.trim() && p.broken === undefined) };
           }, offline);
         },
-        async switchMode(sessionId, id) {
+        switchMode(sessionId, id) {
           return waitForReply(async () => {
             const reply = await remote.commands.execute(sessionId, '/mode --id=' + encodeURIComponent(id), []);
             if (reply?.ok !== true) return uncertain;
@@ -170,7 +170,7 @@ window.__ModuleLoader__.load({
       },
       roster?.error ? h('button', { type: 'button', role: 'menuitem', className: 'dms-item',
         onClick: reload }, copy.offline + ' · ' + copy.retry)
-      : !roster?.items?.length ? h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading)
+      : !roster?.items.length ? h('div', { className: 'dms-caption' }, roster ? copy.empty : copy.loading)
       : roster.items.map(option => h('button', {
         key: option.id, className: 'dms-item', type: 'button', tabIndex: -1,
         role: 'menuitemradio', 'aria-checked': option.id === current,
@@ -200,10 +200,10 @@ window.__ModuleLoader__.load({
         });
         return () => { active = false; };
       }, [current, roster, preset]);
-      const close = React.useCallback(restore => {
+      function close(restore) {
         setOpen(false);
         if (restore) button.current?.focus();
-      }, []);
+      }
       function pick(id) {
         close(true);
         if (!disabled && id !== current) void switching.execute(id);
